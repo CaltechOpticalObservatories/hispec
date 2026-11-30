@@ -72,3 +72,23 @@ segments:
     cards:
       - {fits: YJDETTME, keyword: hsyj.yjdettherm.tA_detector, type: float, format: ".3f", comment: "YJ detector temperature at end [K]"}
       - {fits: YJPENTME, keyword: hsyj.yjdettherm.tB_penguin, type: float, format: ".3f", comment: "YJ penguin temperature at end [K]"}
+  # Keywords for the acquisition and tracking camera (ATC)
+  # The ATC may not need another segment, since most exposures are very short
+  - name: ATC-EXP-BEGIN
+    date_keyword: DATE-BEG
+    date_comment: UTC start of exposure
+    defaults:
+      mode: prior
+    cards:
+      - {fits: TA_DETEC, keyword: hsfei.atctherm.tA_detector, type: float, format: ".3f", comment: "ATC Detector temperature [K]"}
+      - {fits: TB_SNOUT, keyword: hsfei.atctherm.tB_snout, type: float, format: ".3f", comment: "ATC Snout temperature [K]"}
+      - {fits: TC_G10, keyword: hsfei.atctherm.tC_g10, type: float, format: ".3f", comment: "ATC G10 temperature [K]"}
+      - {fits: TD1_GETT, keyword: hsfei.atctherm.tD1_getter, type: float, format: ".3f", comment: "ATC Getter temperature [K]"}
+      - {fits: TD2_BLOC, keyword: hsfei.atctherm.tD2_block, type: float, format: ".3f", comment: "ATC Block temperature [K]"}
+      - {fits: TD3_LID, keyword: hsfei.atctherm.tD3_lid, type: float, format: ".3f", comment: "ATC Lid temperature [K]"}
+      - {fits: TD4_WIND, keyword: hsfei.atctherm.tD4_window, type: float, format: ".3f", comment: "ATC Window temperature [K]"}
+      - {fits: T_COLDHD, keyword: hsfei.atccryo.cold_head_temp, type: float, format: ".3f", comment: "ATC Cold Head temperature [K]"}
+      - {fits: T_REJECT, keyword: hsfei.atccryo.reject_temp, type: float, format: ".3f", comment: "ATC Reject temperature [C]"}
+      - {fits: PRESSUR1, keyword: hsfei.atcpress.pressure1, type: float, format: ".3f", comment: "ATC Pressure 1 [Torr]"}
+      - {fits: PRESSUR2, keyword: hsfei.atcpress.pressure2, type: float, format: ".3f", comment: "ATC Pressure 2 [Torr]"}
+      - {fits: CRYOPOWR, keyword: hsfei.atccryo.measured_power, type: float, format: ".3f", comment: "ATC Cryo Power [Watts]"}
