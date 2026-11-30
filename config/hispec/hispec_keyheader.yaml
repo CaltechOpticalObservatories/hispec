@@ -75,7 +75,7 @@ segments:
   # Keywords for the acquisition and tracking camera (ATC)
   # The ATC may not need another segment, since most exposures are very short
   - name: ATC-EXP-BEGIN
-    date_keyword: DATE-BEGIN
+    date_keyword: DATE-BEG
     date_comment: UTC start of exposure
     defaults:
       mode: prior
