@@ -2,7 +2,7 @@
 """
 Camera daemon for camerad instruments.
 
-The generic camera keywords come from camera_daemon.CameraService. Anything
+The generic camera keywords come from libby_camerad.CameraService. Anything
 instrument-specific comes from an instrument object named in config, which
 registers its own keywords, so one script runs every camera.
 """
@@ -11,7 +11,7 @@ import argparse
 import importlib
 import sys
 
-from camera_daemon import CameraService
+from libby_camerad import CameraService
 
 from hispec.daemon import HispecDaemon  # pylint: disable=E0611
 

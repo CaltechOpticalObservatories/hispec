@@ -37,7 +37,7 @@ dependencies = [
     "libby[influxdb,otel]@git+https://github.com/CaltechOpticalObservatories/libby.git@libby-0.4.2",
     "hardware_device_base@git+https://github.com/COO-Utilities/hardware_device_base",
     "instrumentctl@git+https://github.com/CaltechOpticalObservatories/instrumentctl.git",
-    "camera_daemon@git+https://github.com/COO-Utilities/camera-daemon.git"
+    "libby-camerad@git+https://github.com/COO-Utilities/libby-camerad.git"
 ]
 
 [project.optional-dependencies]
@@ -70,7 +70,7 @@ hispec = "hispec.cli:main"
 ignored-modules = [
     # Third-party dependencies, not installed in the lint environment
     "astropy",
-    "camera_daemon",
+    "libby_camerad",
     "cv2",
     "hardware_device_base",
     "instrumentctl",
