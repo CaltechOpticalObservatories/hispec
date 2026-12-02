@@ -27,7 +27,7 @@ class GammaVacDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         self.voltage = None
         self.units = 'T'
         self.error = None
-        self.controller = SpceController(log=True, bus_address=self.bus_address)
+        # The controller is created in on_start, once the bus address is read from config
         self.daemon_description = "Gamma Vacuum Vac-Ion Pressure Daemon"
 
     def on_start(self):
@@ -35,8 +35,18 @@ class GammaVacDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         # from_config populates _config after __init__, so read it here
         self.ip_address = self.get_config("hardware.ip_address")
         self.tcp_port = self.get_config("hardware.tcp_port")
-        self.bus_address = self.get_config("hardware.bus_address")
-        self.controller.bus_address = self.bus_address
+        bus_address = self.get_config("hardware.bus_address")
+        if bus_address is None:
+            self.logger.warning("No bus address specified, using default %d", self.bus_address)
+            bus_address = self.bus_address
+
+        # Build the controller here so the driver validates the bus address (1-255)
+        try:
+            self.bus_address = int(bus_address)
+            self.controller = SpceController(log=True, bus_address=self.bus_address)
+        except (TypeError, ValueError) as e:
+            self.logger.error("Invalid bus address %r: %s", bus_address, e)
+            raise
 
         self.logger.info("Starting %s daemon with %d bus address", self.peer_id, self.bus_address)
 
@@ -108,6 +118,9 @@ class GammaVacDaemon(HispecDriverDaemon):  # pylint: disable=W0223
     def on_stop(self):
         """Cleanup when the daemon shuts down."""
         self.logger.info("Shutting down %s daemon", self.peer_id)
+        # Skip disconnect when never connected: the driver logs that as an error
+        if self.controller is None or not self.controller.is_connected():
+            return
         try:
             self.controller.disconnect()
             self.logger.info("Disconnected from Gamma Vacuum Vac-Ion pressure controller")
