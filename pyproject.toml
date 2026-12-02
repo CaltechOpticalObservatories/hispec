@@ -36,7 +36,7 @@ dependencies = [
     # otel extra: OpenTelemetry export, on once /etc/hispec/otel.env names the backend
     "libby[influxdb,otel]@git+https://github.com/CaltechOpticalObservatories/libby.git@libby-0.4.2",
     "hardware_device_base@git+https://github.com/COO-Utilities/hardware_device_base",
-    "instrumentctl[dashboard]@git+https://github.com/CaltechOpticalObservatories/instrumentctl.git",
+    "instrumentctl[dashboard]@git+https://github.com/CaltechOpticalObservatories/instrumentctl.git@v0.4.0",
     "camera_daemon@git+https://github.com/COO-Utilities/camera-daemon.git"
 ]
 
