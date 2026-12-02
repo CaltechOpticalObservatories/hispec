@@ -236,14 +236,6 @@ wheels = [
 ]
 
 [[package]]
-name = "camera-daemon"
-version = "0.1.0"
-source = { git = "https://github.com/COO-Utilities/camera-daemon.git#3f60578f86e980090b6a8851608083655f18aeee" }
-dependencies = [
-    { name = "pycamerad" },
-]
-
-[[package]]
 name = "camera-interface-tracking"
 version = "0.1.0"
 source = { git = "ssh://git@github.com/CaltechOpticalObservatories/hispec-tracking-camera-instrument.git#5808c8f6e606c189eb9d0d1188d3676c333cb122" }
@@ -905,11 +897,11 @@ name = "hispec"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "camera-daemon" },
     { name = "hardware-device-base" },
     { name = "instrumentctl", extra = ["dashboard"] },
     { name = "keyring" },
     { name = "libby", extra = ["influxdb", "otel"] },
+    { name = "libby-camerad" },
     { name = "libximc" },
     { name = "paho-mqtt" },
     { name = "paramiko" },
@@ -937,12 +929,12 @@ scripts = [
 requires-dist = [
     { name = "astropy", marker = "extra == 'scripts'" },
     { name = "atlas", marker = "python_full_version >= '3.12' and extra == 'atlas'", git = "https://github.com/CaltechOpticalObservatories/atlas.git" },
-    { name = "camera-daemon", git = "https://github.com/COO-Utilities/camera-daemon.git" },
     { name = "camera-interface-tracking", marker = "extra == 'atcam'", git = "ssh://git@github.com/CaltechOpticalObservatories/hispec-tracking-camera-instrument.git" },
     { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base" },
     { name = "instrumentctl", extras = ["dashboard"], git = "https://github.com/CaltechOpticalObservatories/instrumentctl.git?rev=v0.4.0" },
     { name = "keyring" },
     { name = "libby", extras = ["influxdb", "otel"], git = "https://github.com/CaltechOpticalObservatories/libby.git?rev=libby-0.4.2" },
+    { name = "libby-camerad", git = "https://github.com/COO-Utilities/libby-camerad.git" },
     { name = "libximc", specifier = ">=3.1.4" },
     { name = "matplotlib", marker = "extra == 'scripts'" },
     { name = "paho-mqtt", specifier = ">=2" },
@@ -1338,6 +1330,14 @@ otel = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
+]
+
+[[package]]
+name = "libby-camerad"
+version = "0.1.0"
+source = { git = "https://github.com/COO-Utilities/libby-camerad.git#d30d958be70d833ba397dd6620730683b28e79f2" }
+dependencies = [
+    { name = "pycamerad" },
 ]
 
 [[package]]
