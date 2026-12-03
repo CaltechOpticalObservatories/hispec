@@ -19,7 +19,6 @@ hardware:
   ip_address:
   tcp_port:
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24508_20250902.txt
-  position_tolerance: 0.005  # mm
 
 stages:
   - name: vert
@@ -29,6 +28,7 @@ stages:
     units: mm
     softmin: -5.0
     softmax: 5.0
+    position_tolerance: 0.005  # mm
   - name: hori
     suffix: x
     axis: B
@@ -36,6 +36,7 @@ stages:
     units: mm
     softmin: -25.0
     softmax: 25.0
+    position_tolerance: 0.005  # mm
   - name: foc
     suffix: f
     axis: C
@@ -43,12 +44,13 @@ stages:
     units: mm
     softmin: -12.5
     softmax: 12.5
+    position_tolerance: 0.005  # mm
 
 # One value per axis, in the order above. Left empty until the fiber
 # positions are measured; an entry here moves all three axes at once.
 named_positions:
-  lantern: [0.01215, 7.112, 9.569]
-  bundle_pd: [0.1749, -7.9856, 10.83]
+  lantern: {vert: 0.01215, hori: 7.112, foc: 9.569}
+  bundle_pd: {vert: 0.1749, hori: -7.9856, foc: 10.83}
 
 logging:
   level: INFO

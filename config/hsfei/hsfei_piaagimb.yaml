@@ -26,10 +26,11 @@ limits:
     soft_min_volt_y: -20.0
     soft_max_volt_y: 145.0
 
+position_tolerance: 0.01  # mrad
 named_positions:
-  center: [0.0, 0.0]
-  offset1: [1.0, 1.0]
-  offset2: [-1.0, -1.0]
+  center: {x: 0.0, y: 0.0}
+  offset1: {x: 1.0, y: 1.0}
+  offset2: {x: -1.0, y: -1.0}
 
 logging:
   level: INFO

@@ -14,6 +14,7 @@ hardware:
   timeout_s: 30.0
   retry_count: 3
 
+position_tolerance: 0.005  # mm
 named_positions:
   in: 75
   out: 50

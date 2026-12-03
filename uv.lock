@@ -933,7 +933,7 @@ requires-dist = [
     { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base" },
     { name = "instrumentctl", extras = ["dashboard"], git = "https://github.com/CaltechOpticalObservatories/instrumentctl.git?rev=v0.4.0" },
     { name = "keyring" },
-    { name = "libby", extras = ["influxdb", "otel"], git = "https://github.com/CaltechOpticalObservatories/libby.git?rev=libby-0.4.2" },
+    { name = "libby", extras = ["influxdb", "otel"], git = "https://github.com/CaltechOpticalObservatories/libby.git?rev=libby-0.5.0" },
     { name = "libby-camerad", git = "https://github.com/COO-Utilities/libby-camerad.git" },
     { name = "libximc", specifier = ">=3.1.4" },
     { name = "matplotlib", marker = "extra == 'scripts'" },
@@ -1312,8 +1312,8 @@ requires-dist = [{ name = "hardware-device-base", git = "https://github.com/COO-
 
 [[package]]
 name = "libby"
-version = "0.4.2"
-source = { git = "https://github.com/CaltechOpticalObservatories/libby.git?rev=libby-0.4.2#abf01ee47927bbd8ac41925cd8f444764fb82dac" }
+version = "0.5.0"
+source = { git = "https://github.com/CaltechOpticalObservatories/libby.git?rev=libby-0.5.0#39657d663c230eaafc640164362efb29cbdde78c" }
 dependencies = [
     { name = "argcomplete" },
     { name = "bamboo" },

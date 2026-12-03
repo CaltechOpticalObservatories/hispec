@@ -4,6 +4,8 @@ import argparse
 import sys
 from typing import Dict, Any,  Optional #pylint: disable = W0611
 
+from libby.named_positions import Axis, NamedPositions, Stage, register_named_positions
+
 from hispec import HispecDriverDaemon #pylint: disable = E0611
 from hispec.driver.thorlabs.fw102c import FilterWheelController #pylint: disable = E0611
 
@@ -24,7 +26,7 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
         self._soft_max = None
         self._hard_min = None
         self._hard_max = None
-        self.named_positions = {}
+        self._named: list[NamedPositions] = []
         self.daemon_desc = "Filter Wheel Daemon"
         self.units = "position units"  # Set appropriate units for your filter wheel
         self.timeout_s = 30.0
@@ -44,7 +46,6 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
         self.units = self.get_config("hardware.units")
         self._soft_min = self.get_config("limits.soft_min")
         self._soft_max = self.get_config("limits.soft_max")
-        self.named_positions = self.get_config("named_positions") or {}
         self.timeout_s = self.get_config("hardware.timeout_s") or 30.0
 
         # Initialize hardware connection
@@ -116,12 +117,13 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
                         units=self.units,
                         description="Set and get current position of FilterWheel.",
                         timeout_s=self.timeout_s)
-        self.keyword_registry.string("positionnamed",
-                        getter=self.keyword_wrapper(self.cur_named_position, key="named_pos"),
-                        setter=self.keyword_wrapper(self.goto_named_pos, key="named_pos"),
-                        validator=self._check_named,
-                        description="Set and get named position of FilterWheel.",
-                        timeout_s=self.timeout_s)
+        # Slots are discrete, so names match exactly unless the config says otherwise
+        wheel = Axis("wheel", position=lambda: int(self.controller.get_pos()),
+                     move=self.keyword_wrapper(self.set_pos), check=self._check_limits)
+        tolerance = {"position_tolerance": self.get_config("position_tolerance") or 0}
+        self._named = register_named_positions(
+            self.keyword_registry, self.get_config("named_positions"),
+            [Stage(tolerance, "", wheel)], timeout_s=self.timeout_s)
         self.keyword_registry.bool("islighton",
                         getter=self.keyword_wrapper(self.get_light, key="islighton"),
                         setter=self.keyword_wrapper(self.set_light, key="islighton"),
@@ -156,34 +158,6 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
                         description="Gracefully stop this daemon",
                         timeout_s=self.timeout_s)
 
-    def get_named_positions(self):
-        """Get named positions from config (e.g., home, deployed, science)."""
-        return self.named_positions or {}
-
-    def get_named_position(self, name: str):
-        """Get a specific named position value, or None if not found."""
-        wanted = str(name).strip().lower()
-        for key, pos in self.get_named_positions().items():
-            if str(key).strip().lower() == wanted:
-                return pos
-        return None
-
-    def cur_named_position(self):
-        """Get the name of the current position, or '' if it matches no named position."""
-        if not self._connected():
-            return {"ok": False, "error": "Not connected to hardware"}
-        try:
-            current_pos = self.controller.get_pos()
-        except (OSError, ValueError) as e:
-            self.logger.error("error: %s", e)
-            self.state['error'] = str(e)
-            return {"ok": False, "error": str(e)}
-        for name, pos in self.get_named_positions().items():
-            if str(pos) == str(current_pos):
-                return {"ok": True, "named_pos": name, "position": current_pos}
-        # Sitting between named positions is a normal state, not an error.
-        return {"ok": True, "named_pos": "", "position": current_pos}
-
     def on_stop(self) -> None: #pylint: disable=W0222
         """Stops the daemon and disconnects from hardware device"""
         try:
@@ -213,11 +187,10 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
         if not self._connected():
             return {"ok": False, "error": "Not connected to hardware"}
         try:
-            position = self.cur_named_position()
             status = {
                 "connected": self._connected(),
-                "position": position.get("position"),
-                "named_pos": position.get("named_pos"),
+                "position": int(self.controller.get_pos()),
+                "named_pos": self._named[0].current() if self._named else "",
                 "islighton": self.controller.get_light(),
                 "min_limit": self._hard_min,
                 "max_limit": self._hard_max,
@@ -293,28 +266,6 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
             return {"ok": False, "error": str(e)}
         return {"ok": True, "islighton": on}
 
-    def goto_named_pos(self, name):
-        '''moves to named position'''
-        if not self._connected():
-            return {"ok": False, "error": "Not connected to hardware"}
-
-        try:
-            goal = self.get_named_position(name)
-            if goal is None:
-                return {"ok": False,
-                        "error": f"unknown named position '{name}'; "
-                                 f"available: {list(self.get_named_positions())}"}
-            problem = self._check_limits(goal)
-            if problem:
-                return {"ok": False, "error": problem}
-            self.controller.set_pos(int(goal))
-            self.logger.debug("goto_named_pos: %s -> %s", name, goal)
-        except (OSError, ValueError) as e:
-            self.logger.error("error: %s", e)
-            self.state['error'] = str(e)
-            return {"ok": False, "error": str(e)}
-        return {"ok": True, "named_pos": name, "position": goal}
-
     def _check_limits(self, pos: int) -> Optional[str]:
         """Validate a requested position against the hardware and soft limits."""
         return self._check_hard_limits(pos) or self._check_soft_limits(pos)
@@ -341,15 +292,6 @@ class Filterwheel(HispecDriverDaemon): #pylint: disable = W0223
             return f"position {pos} below soft min {self._soft_min}"
         if self._soft_max is not None and pos > self._soft_max:
             return f"position {pos} above soft max {self._soft_max}"
-        return None
-
-    def _check_named(self, name: str) -> Optional[str]:
-        """Validate a requested position name against the configured set."""
-        if not name:
-            return "value must be a non-empty string"
-        if self.get_named_position(name) is None:
-            return (f"unknown named position '{name}'; "
-                    f"available: {list(self.get_named_positions())}")
         return None
 
     def set_nfilters(self, nfilters):

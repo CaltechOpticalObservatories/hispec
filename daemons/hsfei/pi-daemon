@@ -8,9 +8,11 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional
 
+from libby import KeywordRegistry
+from libby.named_positions import Axis, Stage, register_named_positions
+
 from hispec import HispecDaemon
 from hispec.driver.pi import PIControllerBase
-from libby import KeywordRegistry
 
 
 def _as_float(v) -> Optional[float]:
@@ -27,11 +29,11 @@ class _Stage:
 
     def __init__(self, daemon, spec: Dict[str, Any], is_only: bool):
         self.daemon = daemon
+        self.spec = spec
         self.name = spec.get("name", "")
         self.device_id = int(spec.get("device_id", 1))
         self.axis = str(spec.get("axis", "1"))
         self.units = spec.get("units")
-        self.named_positions: Dict[str, float] = spec.get("named_positions", {}) or {}
         self._softmin = _as_float(spec.get("softmin"))
         self._softmax = _as_float(spec.get("softmax"))
         self._move_lock = threading.Lock()
@@ -67,10 +69,6 @@ class _Stage:
                        validator=self._check_soft_limits,
                        units=self.units,
                        description="Stage position in engineering units.")
-        registry.string(f"positionnamed{s}",
-                        setter=self._set_named,
-                        validator=self._check_named,
-                        description="Move to a named preset position from the config.")
         registry.float(f"softmin{s}",
                        getter=lambda: self._softmin,
                        setter=lambda v: setattr(self, "_softmin", v),
@@ -136,13 +134,17 @@ class _Stage:
             return f"target {v} above softmax {self._softmax}"
         return None
 
-    def _check_named(self, name: str) -> Optional[str]:
-        if not name:
-            return "value must be a non-empty string"
-        if name not in self.named_positions:
-            return (f"unknown named position '{name}'; "
-                    f"available: {list(self.named_positions.keys())}")
-        return None
+    def named_stage(self) -> Stage:
+        """Describe this stage for named positions."""
+        return Stage(self.spec, self.suffix, Axis(
+            self.name, position=lambda: self.controller.get_pos(self.device_key, self.axis),
+            move=lambda target: self._set_position(float(target)),
+            check=self._check_move, halt=self.halt, moving=self.is_moving))
+
+    def _check_move(self, target: float) -> Optional[str]:
+        if not self.is_referenced():
+            return "stage is not referenced"
+        return self._check_soft_limits(float(target))
 
     def _set_referenced(self, value: bool) -> None:
         """Home the stage; reject false, GCS2 has no un-reference command."""
@@ -164,13 +166,6 @@ class _Stage:
                 raise RuntimeError("stage is already moving; halt or wait for completion")
             if not self.controller.set_pos(v, self.device_key, self.axis, blocking=False):
                 raise RuntimeError("controller rejected MOV command")
-
-    def _set_named(self, name: str) -> None:
-        pos = float(self.named_positions[name])
-        err = self._check_soft_limits(pos)
-        if err:
-            raise RuntimeError(err)
-        self._set_position(pos)
 
 
 class PiDaemon(HispecDaemon):
@@ -197,6 +192,11 @@ class PiDaemon(HispecDaemon):
             stage.register_keywords(self.keyword_registry)
         if len(self.stages) > 1:
             self._register_consolidated_keywords()
+        # A single-stage config's top-level names are already in its synthesized stage spec
+        register_named_positions(self.keyword_registry,
+                                 self._config.get("named_positions") if len(self.stages) > 1
+                                 else None,
+                                 [stage.named_stage() for stage in self.stages])
         self.keyword_registry.bool("isconnected",
                                    getter=self._controller_responsive,
                                    setter=self._set_connected,
@@ -270,6 +270,7 @@ class PiDaemon(HispecDaemon):
             "axis": self.get_config("hardware.axis", "1"),
             "units": self.get_config("hardware.units"),
             "named_positions": self._config.get("named_positions", {}),
+            "position_tolerance": self._config.get("position_tolerance"),
             "softmin": self.get_config("hardware.softmin", None),
             "softmax": self.get_config("hardware.softmax", None),
         }, is_only=True)]
