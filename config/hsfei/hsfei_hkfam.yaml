@@ -14,7 +14,6 @@ hardware:
   ip_address: 192.168.29.100
   tcp_port: 10015
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24494_20260831.txt
-  position_tolerance: 0.005  # mm
 
 stages:
   - name: vert
@@ -24,6 +23,7 @@ stages:
     units: mm
     softmin: -5.0
     softmax: 5.0
+    position_tolerance: 0.005  # mm
   - name: hori
     suffix: x
     axis: B
@@ -31,6 +31,7 @@ stages:
     units: mm
     softmin: -25.0
     softmax: 25.0
+    position_tolerance: 0.005  # mm
   - name: foc
     suffix: f
     axis: C
@@ -38,6 +39,7 @@ stages:
     units: mm
     softmin: -12.5
     softmax: 12.5
+    position_tolerance: 0.005  # mm
 
 # One value per axis, in the order above. Left empty until the fiber
 # positions are measured; an entry here moves all three axes at once.

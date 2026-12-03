@@ -47,7 +47,7 @@ named_positions:
  
 # How close, in dB, the current attenuation must be to a named position for the
 # positionnamed keyword to report that name.
-named_position_tolerance_db: 0.05
+position_tolerance: 0.05  # dB
  
 logging:
   level: INFO

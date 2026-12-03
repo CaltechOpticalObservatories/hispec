@@ -16,6 +16,7 @@ hardware:
   softmin: 0
   softmax: 98.05
 
+position_tolerance: 0.005  # mm
 named_positions:
   J+H: 0.2
   H+JHGap: 32.95

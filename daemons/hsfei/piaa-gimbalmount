@@ -7,6 +7,8 @@ from enum import StrEnum
 from typing import Any, Dict, Optional
 
 # pylint: disable=import-error,no-name-in-module
+from libby.named_positions import Axis, Stage, register_named_positions
+
 from hispec import HispecDriverDaemon
 from hispec.driver.thorlabs.ppc102 import Ppc102Controller
 # pylint: enable=import-error,no-name-in-module
@@ -64,7 +66,6 @@ class PiaaGimbalmount(HispecDriverDaemon):  # pylint: disable=abstract-method
         self._hard_max_volt_x = None
         self._hard_min_volt_y = None
         self._hard_max_volt_y = None
-        self.named_positions = {}
 
         # Daemon state
         self.state = {
@@ -92,7 +93,6 @@ class PiaaGimbalmount(HispecDriverDaemon):  # pylint: disable=abstract-method
         self._soft_min_volt_y = self.get_config("limits.voltage.soft_min_volt_y")
         self._soft_max_volt_y = self.get_config("limits.voltage.soft_max_volt_y")
         self.timeout_s = self.get_config("hardware.timeout_s") or self.DEFAULT_TIMEOUT_S
-        self.named_positions = self.get_config("named_positions") or {}
 
         # Initialize hardware connection
         if not (self.host and self.port):
@@ -179,12 +179,11 @@ class PiaaGimbalmount(HispecDriverDaemon):  # pylint: disable=abstract-method
                         units=self.units,
                         description="set/get current Y position of GimbalMount.",
                         timeout_s=self.timeout_s)
-        self.keyword_registry.string("positionnamed",
-                        getter=self.keyword_wrapper(self.cur_named_position, key="named_pos"),
-                        setter=self.keyword_wrapper(self.goto_named_pos, key="named_pos"),
-                        validator=self._check_named,
-                        description="set/get named position of GimbalMount.",
-                        timeout_s=self.timeout_s)
+        tolerance = {"position_tolerance": self.get_config("position_tolerance")}
+        register_named_positions(
+            self.keyword_registry, self.get_config("named_positions"),
+            [Stage(tolerance, "", self._named_axis(axis)) for axis in (0, 1)],
+            timeout_s=self.timeout_s)
 
         # --- open loop drive voltage -----------------------------------------
         self.keyword_registry.float("positionvoltx",
@@ -689,64 +688,17 @@ class PiaaGimbalmount(HispecDriverDaemon):  # pylint: disable=abstract-method
             return {"ok": False, "error": str(e)}
         return {"ok": True, "position": position}
 
-    def get_named_positions(self):
-        """Get named positions from config (e.g., home, deployed, science)."""
-        return self.named_positions or {}
-
-    def get_named_position(self, name: str):
-        """Get a specific named position pair, or None if not found."""
-        wanted = str(name).strip().lower()
-        for key, pos in self.get_named_positions().items():
-            if str(key).strip().lower() == wanted:
-                return pos
-        return None
-
-    def goto_named_pos(self, name: str):
-        """moves to named position"""
-        if not self._connected():
-            return {"ok": False, "error": "Not connected to hardware"}
-
-        try:
-            goal = self.get_named_position(name)
-            if goal is None:
-                return {"ok": False,
-                        "error": f"unknown named position '{name}'; "
-                                 f"available: {list(self.get_named_positions())}"}
-            # Propagate axis failures instead of reporting a move that never happened.
-            for axis, target in enumerate((goal[0], goal[1])):
-                result = self.set_pos(axis=axis, pos=float(target))
-                if not result.get("ok"):
-                    return result
-            self.logger.debug("goto_named_pos: %s -> %s", name, goal)
-            cur_pos = (self.controller.get_pos(channel=1), self.controller.get_pos(channel=2))
-        except (OSError, ValueError, TypeError, IndexError) as e:
-            self.logger.error("error: %s", e)
-            self.state['error'] = str(e)
-            return {"ok": False, "error": str(e)}
-        return {"ok": True, "named_pos": name, "position": cur_pos}
-
-    def cur_named_position(self):
-        """Get the name of the current position, if it matches a named position."""
-        if not self._connected():
-            return {"ok": False, "error": "Not connected to hardware"}
-
-        try:
-            current_pos = (
-                float(self.controller.get_pos(channel=1)),
-                float(self.controller.get_pos(channel=2))
-                )
-
-            for name, pos in self.get_named_positions().items():
-                dx = abs(float(pos[0]) - float(current_pos[0]))
-                dy = abs(float(pos[1]) - float(current_pos[1]))
-                if dx <= 0.01 and dy <= 0.01:
-                    return {"ok": True, "named_pos": name, "position": current_pos}
-        except (OSError, ValueError, TypeError, IndexError) as e:
-            self.logger.error("error: %s", e)
-            self.state['error'] = str(e)
-            return {"ok": False, "error": str(e)}
-        # Sitting between named positions is a normal state, not an error.
-        return {"ok": True, "named_pos": "unknown", "position": current_pos}
+    def _named_axis(self, axis: int) -> Axis:
+        """Describe one closed-loop axis for named positions."""
+        def check(target: float) -> Optional[str]:
+            problem = self._require_ready(loop_closed=True)
+            if problem:
+                return problem["error"]
+            return self._check_soft_limits(float(target), axis=self._axis_name(axis))
+        return Axis(self._axis_name(axis),
+                    position=lambda: float(self.controller.get_pos(channel=self._channel(axis))),
+                    move=lambda target: self.keyword_wrapper(self.set_pos)(axis=axis, pos=target),
+                    check=check, halt=self.halt)
 
     def _require_ready(self, loop_closed: Optional[bool] = None,
                        action: str = "") -> Optional[Dict[str, Any]]:
@@ -834,15 +786,6 @@ class PiaaGimbalmount(HispecDriverDaemon):  # pylint: disable=abstract-method
     def _check_voltage_limits(self, volts: float, axis: str = "x") -> Optional[str]:
         """Validate a requested voltage against the hard and soft limits for one axis."""
         return self._check_limits(volts, axis, Quantity.VOLTAGE)
-
-    def _check_named(self, name: str) -> Optional[str]:
-        """Validate a requested position name against the configured set."""
-        if not name:
-            return "value must be a non-empty string"
-        if self.get_named_position(name) is None:
-            return (f"unknown named position '{name}'; "
-                    f"available: {list(self.get_named_positions())}")
-        return None
 
     @staticmethod
     def keyword_wrapper(func, key=None):

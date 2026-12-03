@@ -10,7 +10,6 @@ hardware:
   ip_address: 192.168.29.100
   tcp_port: 10011
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24514_20250902.txt
-  position_tolerance: 0.01  # mm
 
 stages:
   - name: red
@@ -20,6 +19,7 @@ stages:
     units: mm
     softmin: -25.0
     softmax: 25.0
+    position_tolerance: 0.01  # mm
     named_positions:
       in: 23.4
       out: -24.5
@@ -30,6 +30,7 @@ stages:
     units: mm
     softmin: -25.0
     softmax: 25.0
+    position_tolerance: 0.01  # mm
     named_positions:
       in: -22.6
       out: 24.5

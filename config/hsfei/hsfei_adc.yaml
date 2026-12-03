@@ -11,22 +11,23 @@ hardware:
   ip_address: 192.168.29.100
   tcp_port: 10006
   move_rate: 8.0            # deg/s
-  position_tolerance: 0.05  # deg
 
 stages:
   - stage_id: 1
     units: deg
     softmin: -360.0
     softmax: 360.0
+    position_tolerance: 0.05  # deg
   - stage_id: 2
     units: deg
     softmin: -360.0
     softmax: 360.0
+    position_tolerance: 0.05  # deg
 
 # angles in degrees
 named_positions:
-  mindisp: [0.0, 0.0]
-  maxdisp: [90.0, -90.0]
+  mindisp: {1: 0.0, 2: 0.0}   # keyed by stage_id
+  maxdisp: {1: 90.0, 2: -90.0}
 
 logging:
   level: INFO

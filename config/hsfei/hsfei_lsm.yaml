@@ -15,18 +15,17 @@ stages:
     device_id: 1
     axis: "1"
     units: mm
-    named_positions:
-      yj_onaxis: 2.643
-      hk_onaxis: 2.490
-      through: 2.643    # approx. - need to update
+    position_tolerance: 0.005  # mm
   - name: v
     device_id: 2
     axis: "1"
     units: mm
-    named_positions:
-      yj_onaxis: 22.603
-      hk_onaxis: 2.630
-      through: 12.9     # approx. - need to update
+    position_tolerance: 0.005  # mm
+
+named_positions:
+  yj_onaxis: {h: 2.643, v: 22.603}
+  hk_onaxis: {h: 2.490, v: 2.630}
+  through: {h: 2.643, v: 12.9}     # approx. - need to update
 
 logging:
   level: INFO

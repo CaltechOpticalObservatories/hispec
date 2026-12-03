@@ -16,6 +16,8 @@ import argparse
 import sys
 from typing import Optional
 
+from libby.named_positions import Axis, NamedPositions, Stage, register_named_positions
+
 from hispec import HispecDriverDaemon #pylint: disable = E0611
 from hispec.driver.standa.smc8 import SmcController #pylint: disable = E0611
 
@@ -24,8 +26,6 @@ ATTEN_MIN_DB = 0.0
 ATTEN_MAX_DB = 40.0
 # Driver default for SmcController.connect(step_size=...)
 DEFAULT_STEP_SIZE = 0.0025
-# Default match window for named positions, in dB
-DEFAULT_NAMED_TOL_DB = 0.05
 
 
 class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
@@ -47,8 +47,7 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
         self._soft_max = None
         self._hard_min = None
         self._hard_max = None
-        self._named_tol_db = DEFAULT_NAMED_TOL_DB
-        self.named_positions = {}
+        self._named: list[NamedPositions] = []
         self.daemon_desc = "SMC8 Attenuator Daemon"
         self.units = "steps"          # units of the positionvalue keyword
         self.atten_units = "dB"       # fixed by the driver's conversion coefficients
@@ -72,10 +71,6 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
         self._soft_max = self._opt_int(self.get_config("limits.soft_max"))
         self._hard_min = self._opt_int(self.get_config("limits.hard_min"))
         self._hard_max = self._opt_int(self.get_config("limits.hard_max"))
-        self._named_tol_db = self._opt_float(self.get_config("named_position_tolerance_db"))
-        if self._named_tol_db is None:
-            self._named_tol_db = DEFAULT_NAMED_TOL_DB
-        self.named_positions = self._load_named_positions()
 
         # Registered before the connection attempt so the error keyword stays
         # readable even when the hardware is unavailable.
@@ -146,11 +141,14 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
                         validator=self._check_atten,
                         units=self.atten_units,
                         description="Set and get attenuation of SMC8 Attenuator.")
-        self.keyword_registry.string("positionnamed",
-                        getter=self.keyword_wrapper(self.cur_named_position, key="named_pos"),
-                        setter=self.keyword_wrapper(self.goto_named_pos, key="named_pos"),
-                        validator=self._check_named,
-                        description="Set and get named position of SMC8 Attenuator.")
+        # Named positions are attenuations in dB, not step positions
+        attenuation = Axis("attenuation",
+                           position=self.keyword_wrapper(self.get_atten, key="attenuation"),
+                           move=self.keyword_wrapper(self.set_atten), check=self._check_atten)
+        tolerance = {"position_tolerance": self.get_config("position_tolerance")}
+        self._named = register_named_positions(
+            self.keyword_registry, self.get_config("named_positions"),
+            [Stage(tolerance, "", attenuation)])
         self.keyword_registry.int("softmin",
                         getter=lambda: self._soft_min,
                         setter=lambda v: setattr(self, "_soft_min", self._opt_int(v)),
@@ -219,14 +217,14 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
             return {"ok": False, "error": "Not connected to hardware"}
         try:
             position = self.get_pos()
-            named = self.cur_named_position()
+            atten = self.get_atten()
             limits = self.get_limits()
             status = {
                 "connected": True,
                 "ishomed": self.is_homed(),
                 "position": position.get("position"),
-                "attenuation": named.get("attenuation"),
-                "named_pos": named.get("named_pos"),
+                "attenuation": atten.get("attenuation"),
+                "named_pos": self._named[0].current() if self._named else "",
                 "min_limit": limits.get("min_limit"),
                 "max_limit": limits.get("max_limit"),
                 "soft_min": self._soft_min,
@@ -326,39 +324,6 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
             return self._fail(str(e))
         return {"ok": True, "attenuation": atten}
 
-    def get_named_positions(self):
-        """Get named positions from config (e.g., empty, OD2), in dB."""
-        return self.named_positions
-
-    def get_named_position(self, name: str):
-        """Get a specific named position value in dB, or None if not found."""
-        return self.named_positions.get(str(name).strip().lower())
-
-    def cur_named_position(self):
-        """Get the name of the current position, if it matches a named position."""
-        result = self.get_atten()
-        if not result.get("ok"):
-            return result
-        current = result["attenuation"]
-        for name, atten in self.named_positions.items():
-            if abs(current - atten) <= self._named_tol_db:
-                return {"ok": True, "named_pos": name, "attenuation": current}
-        # Sitting between named positions is a normal state, not an error.
-        return {"ok": True, "named_pos": "unknown", "attenuation": current}
-
-    def goto_named_pos(self, name):
-        '''moves to named position'''
-        goal = self.get_named_position(name)
-        if goal is None:
-            return self._fail(f"unknown named position '{name}'; "
-                              f"available: {sorted(self.named_positions)}")
-
-        result = self.set_atten(goal)
-        if not result.get("ok"):
-            return result
-        self.logger.debug("goto_named_pos: %s -> %s dB", name, goal)
-        return {"ok": True, "named_pos": str(name).strip().lower(), "attenuation": goal}
-
     def _sync_hard_limits(self):
         """Fill in hard limits from the controller when the config leaves them unset."""
         limits = self.get_limits()
@@ -370,21 +335,6 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
             self._hard_max = limits["max_limit"]
         self.logger.info("hard limits: %s to %s %s",
                          self._hard_min, self._hard_max, self.units)
-
-    def _load_named_positions(self) -> dict:
-        """Read named positions from config, keyed lowercase, values in dB."""
-        positions = {}
-        for name, value in (self.get_config("named_positions") or {}).items():
-            atten = self._opt_float(value)
-            if atten is None:
-                self.logger.warning("Named position '%s' has no value in config, skipping", name)
-                continue
-            message = self._check_atten(atten)
-            if message:
-                self.logger.warning("Named position '%s' ignored: %s", name, message)
-                continue
-            positions[str(name).strip().lower()] = atten
-        return positions
 
     def _check_limits(self, pos) -> Optional[str]:
         """Returns an error message if position is outside the configured limits."""
@@ -408,15 +358,6 @@ class SMC8Attenuator(HispecDriverDaemon): #pylint: disable = W0223
             return f"value '{atten}' must be a number"
         if not ATTEN_MIN_DB <= atten <= ATTEN_MAX_DB:
             return f"attenuation {atten} outside {ATTEN_MIN_DB} - {ATTEN_MAX_DB} dB"
-        return None
-
-    def _check_named(self, name) -> Optional[str]:
-        """Returns an error message if name is not a configured named position."""
-        if not name:
-            return "value must be a non-empty string"
-        if str(name).strip().lower() not in self.named_positions:
-            return (f"unknown named position '{name}'; "
-                    f"available: {sorted(self.named_positions)}")
         return None
 
     def _fail(self, message):

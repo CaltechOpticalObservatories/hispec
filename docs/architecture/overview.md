@@ -286,9 +286,21 @@ logging:
 Three config idioms recur and are worth naming:
 
 **Named positions** turn a raw number into instrument vocabulary. An operator
-writes `positionnamed = OD1` rather than knowing that OD1 is slot 2. The daemon
-validates the name against the configured set and reports the current position
-by name when it matches one.
+writes `positionnamed = OD1` rather than knowing that OD1 is slot 2. All motion
+daemons use libby's `register_named_positions`, so the rules are the same
+everywhere:
+
+- Top-level `named_positions` map each name to targets keyed by stage name
+  (`yj_onaxis: {h: 2.643, v: 22.603}`) and register one `positionnamed` that
+  moves every stage the name lists. A single-stage daemon may give a bare
+  target (`OD1: 2`).
+- `named_positions` inside a stage entry register `positionnamed{suffix}` for
+  that stage alone (piaadeploy's `positionnamedr` and `positionnamedb`).
+- Every stage a name moves needs `position_tolerance` in its entry (top level
+  for single-stage daemons; filter wheels default to an exact match).
+- A write checks limits and referencing on every listed stage before moving
+  any. A read returns the first matching name, or `custom` while moving or
+  between names. `libby describe` lists the names as `choices`.
 
 **Soft versus hard limits.** Soft limits come from config and are enforced by
 the daemon's validator before any motion command is issued. Hard limits are

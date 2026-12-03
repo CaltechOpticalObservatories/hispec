@@ -204,7 +204,7 @@ share a vocabulary:
 | Keyword | Meaning |
 |---|---|
 | `positionvalue` | Current position in the mechanism's configured units. Writable to move. |
-| `positionnamed` | Current position as a configured name; writable to move to a named position. |
+| `positionnamed` | Current position as a configured name, `custom` when elsewhere or moving; writable to move to a named position. |
 | `ismoving` | Motion in progress. |
 | `isreferenced` | Stage has been homed. Writable to home. |
 | `isloopclosed` | Servo loop closed. Writable. |
