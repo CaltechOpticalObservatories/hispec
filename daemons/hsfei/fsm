@@ -8,6 +8,9 @@ safe park. Queries always reach the mirror; commands only when the access
 shared memory says this daemon may command it.
 """
 
+# Daemons here are single scripts; splitting this one into a package is its own change
+# pylint: disable=too-many-lines
+
 import argparse
 import math
 import sys
@@ -34,6 +37,8 @@ DEFAULT_POSITION_TOLERANCE = 1.0
 DEFAULT_STEP_TIMEOUT_S = 2.0
 # GCS error for a move commanded while the servo loop is open
 SERVO_OFF_ERROR = 5
+# pipython's error for a reply that did not arrive within the socket timeout
+COM_TIMEOUT_ERROR = -7
 # Allowance for reconnecting to the E-727 during a halt
 RECONNECT_ALLOWANCE_S = 5.0
 HALT_SETTLE_TIMEOUT_S = 0.5
@@ -151,6 +156,7 @@ class _MirrorConfig:
     max_step: Optional[float] = None
     step_timeout_s: float = DEFAULT_STEP_TIMEOUT_S
     presets: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    locked_axes: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, get: Callable[[str], Any]) -> "_MirrorConfig":
@@ -164,7 +170,8 @@ class _MirrorConfig:
             max_step=_positive(get("hardware.max_step"), "hardware.max_step"),
             step_timeout_s=(_positive(get("hardware.step_timeout_s"), "hardware.step_timeout_s")
                             or DEFAULT_STEP_TIMEOUT_S),
-            presets=_parse_presets(get("presets")))
+            presets=_parse_presets(get("presets")),
+            locked_axes=frozenset(str(axis) for axis in get("hardware.locked_axes") or ()))
 
 
 @dataclass(eq=False)
@@ -272,20 +279,69 @@ class _E727:
     Goes through the connection PIControllerBase holds, so connecting and
     disconnecting stay with the driver. Every GCSError becomes an E727Error
     carrying the controller's error code instead of the driver's silent None.
+
+    Commands may name only the mirror's own axes: the controller has others
+    that must never be commanded.
+
+    A reply that misses pipython's timeout still arrives later and would then
+    answer the next query, and every reply after it would be one behind. So a
+    timeout drops the connection, and the next call reopens it through
+    reopen, which must leave the servo loops as they are.
     """
 
-    def __init__(self, controller: PIControllerBase, device_key: tuple) -> None:
+    def __init__(self, controller: PIControllerBase, device_key: tuple,
+                 mirror_axes: Iterable[str] = (),
+                 reopen: Callable[[], None] = lambda: None) -> None:
         self._controller = controller
         self._device_key = device_key
+        self._mirror_axes = frozenset(mirror_axes)
+        self._reopen = reopen
+        self.dropped = False
 
     def _call(self, command: Callable[[Any], T]) -> T:
+        if self.dropped:
+            self.reopen()
         device = self._controller.devices.get(self._device_key)
         if device is None:
             raise E727Error("not connected to the E-727")
         try:
             return command(device)
         except GCSError as error:
-            raise E727Error(str(error), code=error.val) from error
+            if error.val != COM_TIMEOUT_ERROR:
+                raise E727Error(str(error), code=error.val) from error
+            self._drop()
+            raise E727Error(f"{error}; connection dropped so the late reply cannot answer "
+                            "a later query, the next call reconnects",
+                            code=error.val) from error
+
+    def _command(self, axes: Iterable[str], command: Callable[[Any], T]) -> T:
+        """Send a command, refusing it before it leaves if it names a non-mirror axis."""
+        foreign = sorted(set(axes) - self._mirror_axes)
+        if foreign:
+            raise E727Error(f"refusing to command axes {foreign}: only the mirror axes "
+                            f"{sorted(self._mirror_axes)} may be commanded")
+        return self._call(command)
+
+    def _drop(self) -> None:
+        self.dropped = True
+        try:
+            self._controller.disconnect_all()
+        except (GCSError, OSError):
+            # The socket is being discarded; a failed close changes nothing
+            self._controller.devices.pop(self._device_key, None)
+
+    def reopen(self) -> None:
+        """Reopen a connection a timeout dropped, raising E727Error if that fails."""
+        self.dropped = False
+        try:
+            self._reopen()
+        except (GCSError, OSError, RuntimeError) as error:
+            self.dropped = True
+            raise E727Error(f"reconnecting after a timeout failed: {error}") from error
+
+    def ready(self) -> bool:
+        """Return whether the controller answers IsControllerReady."""
+        return bool(self._call(lambda d: d.IsControllerReady()))
 
     def positions(self, axes: list[str]) -> dict[str, float]:
         """Return the position of each axis, read in one qPOS."""
@@ -294,7 +350,7 @@ class _E727:
     def move(self, targets: Mapping[str, float]) -> None:
         """Move every axis in targets with one MOV."""
         try:
-            self._call(lambda d: d.MOV(dict(targets)))
+            self._command(targets, lambda d: d.MOV(dict(targets)))
         except E727Error as error:
             if error.code == SERVO_OFF_ERROR:
                 raise E727Error("servo loop open; write isloopclosed true first",
@@ -315,16 +371,17 @@ class _E727:
 
     def set_servo(self, states: Mapping[str, bool]) -> None:
         """Close or open the servo loop of each axis in states."""
-        self._call(lambda d: d.SVO(dict(states)))
+        self._command(states, lambda d: d.SVO(dict(states)))
 
-    def stop_all(self) -> None:
-        """Stop every axis abruptly."""
-        # STP sets controller error 10 by design, so do not raise on it
-        self._call(lambda d: d.STP(noraise=True))
+    def halt(self, axes: list[str]) -> None:
+        """Halt the motion of the given axes only."""
+        # Not STP: it stops every axis on the controller, not just the mirror's.
+        # HLT sets controller error 10 by design, so do not raise on it
+        self._command(axes, lambda d: d.HLT(axes, noraise=True))
 
     def set_open_loop(self, values: Mapping[str, float]) -> None:
         """Set the open-loop piezo value of each axis in values."""
-        self._call(lambda d: d.SVA(dict(values)))
+        self._command(values, lambda d: d.SVA(dict(values)))
 
     def travel(self, axes: list[str]) -> dict[str, tuple[float, float]]:
         """Return the travel range of each axis."""
@@ -415,7 +472,8 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         # from_config populates _config after __init__, so read it here
         self.mirror = _MirrorConfig.from_config(self.get_config)
         self.axes = self._build_axes()
-        self._e727 = _E727(self.controller, self.device_key)
+        self._e727 = _E727(self.controller, self.device_key, _ids(self.axes),
+                           reopen=lambda: self._connect_hardware(close_loops=False))
 
         self.logger.info("Starting %s daemon with axes %s and presets %s", self.peer_id,
                          [axis.name for axis in self.axes], list(self.mirror.presets))
@@ -450,6 +508,10 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         names = [axis.name for axis in axes]
         if "" in names or len(set(names)) != len(names):
             raise ValueError(f"stages need distinct, non-empty names, got {names}")
+        locked = sorted(set(_ids(axes)) & self.mirror.locked_axes)
+        if locked:
+            raise ValueError(f"stages use locked axes {locked}; hardware.locked_axes must "
+                             "never be commanded")
         for name, preset in self.mirror.presets.items():
             problem = _target_problems(dict(zip(axes, preset)))
             if problem:
@@ -754,21 +816,27 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
             self._sequence.join(SEQUENCE_JOIN_TIMEOUT_S)
 
     def _controller_responsive(self) -> bool:
-        """Return True if the E-727 answers IsControllerReady."""
+        """Return True if the E-727 answers IsControllerReady.
+
+        False while a timeout has dropped the connection: only a query or
+        command reconnects, not this check the keygrabber polls.
+        """
         with self._lock:
             if not self._connected():
                 return False
             try:
-                return bool(self.controller.is_controller_ready(self.device_key))
+                return self._e727.ready()
             except (GCSError, RuntimeError, KeyError):
                 return False
 
-    def _connect_hardware(self) -> None:
+    def _connect_hardware(self, close_loops: bool = True) -> None:
+        """Connect and read the travel; close the loops only if close_loops."""
         if not self.mirror.ip_address:
             raise RuntimeError("no hardware.ip_address configured")
         self.logger.info("Connecting to the E-727 at %s:%s",
                         self.mirror.ip_address, self.mirror.tcp_port)
         with self._lock:
+            self._e727.dropped = False
             # Drop any stale session first; connect_tcp would otherwise leak it
             self.controller.disconnect_all()
             try:
@@ -781,9 +849,12 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
                 for axis in self.axes:
                     axis.hardmin, axis.hardmax = travel[axis.axis_id]
                 self._warn_on_unit_mismatch()
-                self._close_loops_if_free()
+                if close_loops:
+                    self._close_loops_if_free()
+                else:
+                    self.logger.info("Servo loops left as found")
             except Exception as error:  # pylint: disable=broad-exception-caught
-                self.logger.exception(f"Failed to connect to the E-727; cleaning up: {error}")
+                self.logger.exception("Failed to connect to the E-727; cleaning up: %s", error)
                 self._safe_disconnect()
                 raise
 
@@ -792,7 +863,7 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         try:
             self.controller.disconnect_all()
         except Exception as error:  # pylint: disable=broad-exception-caught
-            self.logger.warning(f"Cleanup disconnect failed: {error}", exc_info=True)
+            self.logger.warning("Cleanup disconnect failed: %s", error, exc_info=True)
 
     def _close_loops_if_free(self) -> None:
         """Close the servo loops after connecting, unless something else commands the mirror."""
@@ -837,8 +908,9 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         a mirror something else is commanding.
         """
         self._abort_sequence()
+        failures = self._reopen_to_park()
         if not self._connected():
-            return []
+            return failures
         access = self._access()
         if access is Access.FREE:
             zero = {axis.axis_id: 0.0 for axis in self.axes}
@@ -850,6 +922,19 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
             self.logger.info("Disconnecting without parking: mirror access is %s",
                              access.value)
         return self._attempt_all([*parking, ("disconnect", self.controller.disconnect_all)])
+
+    def _reopen_to_park(self) -> list[str]:
+        """Reopen a connection a timeout dropped, so park can still open the loops."""
+        if not self._e727.dropped:
+            return []
+        try:
+            self._e727.reopen()
+        except E727Error as error:
+            # Parking ends with a disconnect anyway, so nothing should reconnect later
+            self._e727.dropped = False
+            self.logger.error("Could not reconnect to park: %s", error)
+            return [f"could not reconnect to park: {error}"]
+        return []
 
     def _attempt_all(self, steps: Iterable[tuple[str, Callable[[], Any]]]) -> list[str]:
         """Run every step under the lock, collecting failures rather than stopping at one."""
@@ -879,7 +964,7 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         """Stop the mirror whatever the access state.
 
         Every step runs even when an earlier one fails, then all failures are
-        raised together, so a failed signal or reconnect cannot keep STP from
+        raised together, so a failed signal or reconnect cannot keep HLT from
         reaching the controller.
         """
         self._abort_sequence()
@@ -894,16 +979,24 @@ class FsmDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         self.logger.info("Halt cleared")
 
     def _reconnect_if_needed(self) -> None:
+        # Halt opens the loops next; closing them on the way could move the mirror
         if not self._controller_responsive():
-            self._connect_hardware()
+            self._connect_hardware(close_loops=False)
 
     def _stop_motion(self) -> None:
-        """Stop both axes, then open their servo loops."""
-        self._e727.stop_all()
+        """Halt the mirror axes in closed loop, then open both servo loops.
+
+        An open-loop axis has no closed-loop motion to halt, and an HLT the
+        controller refuses for one axis could leave the other running.
+        """
+        closed = [axis_id for axis_id, state in self._e727.servo(_ids(self.axes)).items()
+                  if state]
+        if closed:
+            self._e727.halt(closed)
         self._apply_servo(self.axes, closed=False)
         if not _poll(lambda: not any(self._e727.moving(_ids(self.axes)).values()),
                      HALT_SETTLE_TIMEOUT_S):
-            raise RuntimeError("the mirror is still moving after STP")
+            raise RuntimeError("the mirror is still moving after HLT")
 
     def _shutdown(self) -> None:
         """Stop the daemon, refusing while the mirror is moving."""
