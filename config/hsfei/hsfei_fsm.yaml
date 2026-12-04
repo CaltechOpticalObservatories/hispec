@@ -16,6 +16,10 @@ hardware:
   # piezo overshoot. Empty never splits. TODO: set once the units are confirmed
   max_step:
   step_timeout_s: 2.0      # wait for each split step to settle on target
+  # E-727.3 axes the daemon must never command: axis 3 holds a fixed 100 V output
+  # for the controller's life. No stage may use one, and halt names only the
+  # mirror axes
+  locked_axes: ["3"]
 
 stages:
   - name: x
