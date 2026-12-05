@@ -9,12 +9,14 @@ peer_id: fsm
 group_id: hsfei
 
 hardware:
-  ip_address:              # TODO: E-727 address; without it the daemon starts disconnected
-  tcp_port: 50000          # TODO: confirm (GCS default)
+  # DHCP lease from 192.168.29.1 (MAC fc:0f:e7:e0:94:4e); TODO: pin it with a
+  # reservation or a static address. Empty starts the daemon disconnected
+  ip_address: 192.168.29.128
+  tcp_port: 50000          # GCS port; the E-727 accepts one client at a time
   position_tolerance: 0.1  # mrad, how close counts as being at a named position; TODO tune
   # Largest single move per axis; bigger moves are split into steps to avoid
-  # piezo overshoot. Empty never splits. TODO: set once the units are confirmed
-  max_step:
+  # piezo overshoot. Empty never splits
+  max_step: 0.5            # mrad
   step_timeout_s: 2.0      # wait for each split step to settle on target
   # E-727.3 axes the daemon must never command: axis 3 holds a fixed 100 V output
   # for the controller's life. No stage may use one, and halt names only the
@@ -23,27 +25,27 @@ hardware:
 
 stages:
   - name: x
-    axis: "1"              # TODO: confirm E-727 axis id
+    axis: "1"
     units: mrad
     # Closed-loop range is 0 to 35 mrad; MOV needs a closed servo loop, so
     # these only ever apply in closed loop. Open-loop range not yet known
     softmin: 0.0
     softmax: 35.0
     named_positions:
-      center: 17.5         # midpoint of the closed-loop range; TODO confirm
+      center: 17.5         # midpoint of the closed-loop range
   - name: y
-    axis: "2"              # TODO: confirm E-727 axis id
+    axis: "2"
     units: mrad
     # Closed-loop range is 0 to 35 mrad; MOV needs a closed servo loop, so
     # these only ever apply in closed loop. Open-loop range not yet known
     softmin: 0.0
     softmax: 35.0
     named_positions:
-      center: 17.5         # midpoint of the closed-loop range; TODO confirm
+      center: 17.5         # midpoint of the closed-loop range
 
 presets:                   # both axes at once, [x, y]
-  center: [17.5, 17.5]     # TODO confirm
-  background: [34.9, 34.9] # TODO confirm: near the end of travel
+  center: [17.5, 17.5]
+  background: [34.9, 34.9] # near the end of travel
 
 logging:
   level: INFO
