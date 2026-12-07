@@ -1,0 +1,69 @@
+# coreward host config for the FEI server (hispecfei); installed to /etc/coreward/coreward.toml
+# by systemd/install.sh. See docs/operations/coreward.md.
+schema_version = 1
+
+[host]
+name = "feiserver"
+# released changes nothing; tracking becomes the default once validated on this host
+default_mode = "released"
+shielded = "1-5"            # isolcpus=0-5; core 0 keeps the kernel's own work
+housekeeping = "6-13"
+cache_ways = 12             # i5-13500E L3, written through MSRs
+
+[host.interrupts]
+archon = "mlx5_comp*@pci:0000:02:00.1"     # the Archon NIC port's completion vectors
+
+# Guiding: camera acquisition, processing and the FSM each own a core and a slice of L3
+[modes.tracking]
+description = "Guiding: camera acquisition, processing and FSM on shielded cores"
+cache_ways = { 2 = 3, 3 = 2, 4 = 2 }
+
+[[modes.tracking.thread]]
+name = "camerad:acq"
+unit = "hispec@hsfei_atcam.service"
+cpu = 2
+policy = "fifo"
+priority = 70
+required = true             # long-lived spinning thread while camerad runs
+
+[[modes.tracking.thread]]
+name = "camerad:proc"
+unit = "hispec@hsfei_atcam.service"
+cpu = 3
+policy = "fifo"
+priority = 65
+required = true
+
+# Matches once the FSM daemon names its control thread
+[[modes.tracking.thread]]
+name = "hs:fsm"
+unit = "hispec@hsfei_fsm.service"
+cpu = 4
+policy = "fifo"
+priority = 60
+
+# The Archon port's interrupt threads; no cpu, since they follow their interrupt
+[[modes.tracking.thread]]
+name = "irq/*-mlx5_comp*@pci:0000:02:00.1"
+policy = "fifo"
+priority = 50
+
+[[modes.tracking.irq]]
+name = "archon"
+cpus = "6-13"
+
+# Bench work: camera only, with more cache; the FSM runs unmanaged
+[modes.engineering]
+description = "Camera only, for bench tests"
+cache_ways = { 2 = 5 }
+
+[[modes.engineering.thread]]
+name = "camerad:acq"
+unit = "hispec@hsfei_atcam.service"
+cpu = 2
+policy = "fifo"
+priority = 70
+
+[[modes.engineering.irq]]
+name = "archon"
+cpus = "6-13"
