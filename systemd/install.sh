@@ -28,6 +28,9 @@
 # when missing, and ImageStreamIO is built into /usr/local when missing; an
 # existing clone is never pulled or reset.
 #
+# feiserver also runs coreward, which keeps the camera's and the FSM's threads on
+# shielded cores; its config is config/coreward/feiserver.toml.
+#
 # feiserver also drives the fast steering mirror. The installer refuses to go on
 # without the PI GCS and LibFT4222 libraries, writes the FT4222 udev rule, and
 # builds the pi driver's E-727 C++ interface into /usr/local.
@@ -65,6 +68,10 @@ VIEWER_URL=https://github.com/CaltechOpticalObservatories/atlas.git
 IMAGESTREAMIO_URL=https://github.com/milk-org/ImageStreamIO.git
 IMAGESTREAMIO_REF="${HISPEC_IMAGESTREAMIO_REF:-3b366508f79f996fc47c9006b09e074a2e6c9bc9}"
 IMAGESTREAMIO_CONFIG=/usr/local/lib/cmake/ImageStreamIOConfig.cmake
+# Not pinned: every run installs coreward's latest main
+COREWARD_URL=git@github.com:COO-Utilities/coreward.git
+# instrumentctl's default operators' group for hispec; members may switch coreward modes
+COREWARD_GROUP=hispec-ops
 DEPLOY_KEY="${HISPEC_ETC_DIR:-/etc/hispec}/deploy-key"
 # Who may open the FT4222. Swap in another group (e.g. dialout) or set an
 # owning account (e.g. hsfei); an empty owner leaves the board owned by root
@@ -291,6 +298,25 @@ if [[ $ROLE == "$CAMERA_ROLE" ]]; then
         exit 1
     fi
     cmake --install "$PI_CPP_BUILD" | sed -n 's/^-- Installing: /installed /p'
+fi
+
+# Thread, interrupt and cache placement (coreward). The host config starts in released,
+# which changes nothing, until the tracking mode is validated on this host
+if [[ $ROLE == "$CAMERA_ROLE" ]]; then
+    COREWARD_CONFIG="$REPO_DIR/config/coreward/$ROLE.toml"
+    # `hispec install` below creates the group too, but coreward's unit needs it first
+    getent group "$COREWARD_GROUP" >/dev/null || groupadd --system "$COREWARD_GROUP"
+    COREWARD_BUILD=$(mktemp -d)
+    git clone --quiet --depth 1 "$COREWARD_URL" "$COREWARD_BUILD"
+    COREWARD_COMMIT=$(git -C "$COREWARD_BUILD" rev-parse --short HEAD)
+    "$COREWARD_BUILD/install.sh" "$COREWARD_GROUP" >/dev/null
+    rm -rf "$COREWARD_BUILD"
+    coreward check --config "$COREWARD_CONFIG" >/dev/null
+    install -m 0644 "$COREWARD_CONFIG" /etc/coreward/coreward.toml
+    systemctl enable --quiet coreward
+    # A restart picks up a new coreward or config and resumes the active mode
+    systemctl restart coreward
+    echo "installed coreward $COREWARD_COMMIT with $COREWARD_CONFIG"
 fi
 
 # Pinned, so re-running the installer cannot resolve with a different uv
