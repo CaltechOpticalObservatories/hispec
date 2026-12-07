@@ -36,6 +36,7 @@ host.
 
    install
    operations/systemd
+   operations/coreward
    operations/test_scripts
 
 .. toctree::
