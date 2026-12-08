@@ -28,7 +28,7 @@
 # when missing, and ImageStreamIO is built into /usr/local when missing; an
 # existing clone is never pulled or reset.
 #
-# feiserver also runs coreward, which keeps the camera's and the FSM's threads on
+# feiserver also runs coreward, which keeps the camera's threads on
 # shielded cores; its config is config/coreward/feiserver.toml.
 #
 # feiserver also drives the fast steering mirror. The installer refuses to go on

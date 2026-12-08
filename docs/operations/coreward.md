@@ -1,11 +1,12 @@
 # Thread and Cache Placement with coreward
 
-On the FEI server, the camera's acquisition and processing threads and the FSM's
-control thread are timing critical. [coreward](https://github.com/COO-Utilities/coreward)
-keeps each on its own shielded core at a fixed real-time priority, routes the
-Archon network card's interrupts away from those cores, and gives each core its
-own share of the L3 cache. The programs only name their threads
-(`camerad:acq`, `camerad:proc`, `hs:fsm`); coreward does the rest.
+On the FEI server, the camera's acquisition and processing threads are timing
+critical. [coreward](https://github.com/COO-Utilities/coreward) keeps each on its
+own shielded core at a fixed real-time priority and routes the Archon network
+card's interrupts away from those cores. The camera module only names its threads
+(`camerad:acq`, `camerad:proc`); coreward does the rest. Core 4 is reserved for
+the tracking loop and core 5 for the accelerometers; their rules are in the
+config, commented out, until that code exists and names its threads.
 
 coreward is a separate, instrument-neutral tool. HISPEC keeps two things for it:
 the host config, `config/coreward/feiserver.toml`, and the step in
@@ -18,12 +19,14 @@ The config defines named modes; exactly one is active.
 
 | Mode | What it does |
 |---|---|
-| `released` | Nothing: everything coreward placed is given back. The default for now |
-| `tracking` | Camera acquisition on core 2, processing on 3, FSM on 4, Archon interrupts on the housekeeping cores, an L3 share per core |
-| `engineering` | Camera acquisition only, with more cache, for bench tests |
+| `released` | Nothing; everything coreward placed is given back. The default at boot |
+| `tracking` | Camera acquisition on core 2 and processing on core 3, both at fifo 70; both ports of the Archon card's interrupts on the housekeeping cores 6-13 |
 
-A reboot returns to the default mode. `released` stays the default until
-`tracking` has been validated on the hardware.
+Switch to `tracking` once, not each time tracking starts: it stays in effect
+until the next switch or a reboot, and while it is active coreward places the
+camera threads every time they start, within about a millisecond. A reboot
+returns to `released`. The cache is not split yet; that comes once it has been
+measured.
 
 ## Everyday commands
 
