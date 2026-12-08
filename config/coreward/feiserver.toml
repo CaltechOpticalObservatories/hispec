@@ -12,7 +12,7 @@ housekeeping = "6-13"
 cache_ways = 12             # i5-13500E L3; no mode reserves ways yet
 
 [host.interrupts]
-archon_nic = "mlx5_comp*@pci:0000:02:00.*"     # both ports of the Archon network card
+archon_nic = "mlx5_*@pci:0000:02:00.*"     # both ports of the Archon network card, completion and async
 
 [modes.tracking]
 description = "Camera acquisition and processing on shielded cores, Archon interrupts off them"
