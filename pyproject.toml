@@ -4,6 +4,7 @@ include = ["hispec", "hispec.*"]
 
 [tool.setuptools.package-data]
 "hispec.cli" = ["instrument.toml"]
+"hispec.viewer.profiles" = ["*.yaml"]
 
 [build-system]
 requires = ["setuptools>=61.0"]
@@ -48,7 +49,8 @@ atcam = [
     "camera-interface-tracking@git+ssh://git@github.com/CaltechOpticalObservatories/hispec-tracking-camera-instrument.git",
 ]
 # The SHM and FITS viewer; install.sh adds it on feiserver and hispecserver.
-# atlas needs Python 3.12, older than hispec's floor
+# atlas needs Python 3.12, newer than hispec's floor. hispec.viewer plugs into
+# it, and needs an atlas with plugin API 1.0 (atlas.api)
 atlas = [
     "atlas@git+https://github.com/CaltechOpticalObservatories/atlas.git ; python_version >= '3.12'",
 ]
@@ -62,6 +64,14 @@ scripts = [
 [project.scripts]
 hispec = "hispec.cli:main"
 
+# HISPEC's tools and profiles for atlas (see hispec.viewer). Read only by atlas,
+# so they do nothing on a host without the atlas extra
+[project.entry-points."atlas.tools"]
+hispec_about = "hispec.viewer.about:AboutTool"
+
+[project.entry-points."atlas.profiles"]
+hispec = "hispec.viewer.profiles"
+
 [tool.pylint.main]
 # CI lints without installing the project or its dependencies, and the driver
 # packages live in git submodules that the lint job does not check out, so
@@ -70,6 +80,7 @@ hispec = "hispec.cli:main"
 ignored-modules = [
     # Third-party dependencies, not installed in the lint environment
     "astropy",
+    "atlas",
     "libby_camerad",
     "cv2",
     "hardware_device_base",
@@ -80,6 +91,7 @@ ignored-modules = [
     "paho",
     "pysnmp",
     "pytest",
+    "PyQt5",
     "PySide6",
     "scipy",
     "serial",

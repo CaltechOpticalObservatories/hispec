@@ -24,6 +24,12 @@ goes to the ImageStreamIO stream ``hispec_tracking_camera`` in ``/dev/shm`` and,
 with FITS on, to ``/opt/hispec/data``. `atlas
 <https://github.com/CaltechOpticalObservatories/atlas>`_ views either.
 
+atlas is generic; what only HISPEC needs, the ``hispec_fei`` profile included,
+lives in ``hispec.viewer`` and reaches atlas as a plugin, through the
+``atlas.tools`` and ``atlas.profiles`` entry points in hispec's
+``pyproject.toml``. When the plugin is loaded, **Tools → About HISPEC** shows
+the hispec version and the atlas plugin API version.
+
 A running ``hsfei_atcam`` holds the Archon, so nothing else can drive the
 camera beside it, ``run_camerad_script.py`` included. Stop it first with
 ``hispec stop hsfei_atcam``.
@@ -123,6 +129,13 @@ Each clone in ``/opt/hispec/extra/`` replaces the GitHub build of its package:
    * - ``atlas``
      - restart ``atlas``
 
+A HISPEC viewer tool or profile is part of hispec, under
+``src/hispec/viewer/``, so it follows hispec: an edit there is picked up on the
+next ``atlas`` start. Adding a new tool or profile package means changing the
+entry points in ``pyproject.toml``, which only takes effect once
+``install.sh`` reinstalls hispec. Tools use only ``atlas.api``; see atlas's
+plugin documentation for what it offers.
+
 To change camera-interface too, clone it and re-run ``install.sh``, which then
 builds the camera module against it:
 
@@ -160,3 +173,12 @@ Edits to hispec or a driver under ``/opt/hispec/app`` follow
    * - The camera module fails to build: ImageStreamIO not found
      - Re-run ``install.sh``, which builds it when
        ``/usr/local/lib/cmake/ImageStreamIOConfig.cmake`` is missing.
+   * - ``atlas --profile hispec_fei`` says the profile ``is offered more than once``
+     - The atlas clone predates the profile's move into hispec. Update it:
+       ``git -C /opt/hispec/extra/atlas pull``. ``install.sh`` never pulls an
+       existing clone.
+   * - No **Tools → About HISPEC**, or ``atlas: warning: plugin tool 'hispec_about' ...``
+     - The warning says why. ``needs atlas plugin API`` means the atlas clone
+       is too old: pull it as above. ``could not be imported`` means hispec's
+       venv is broken: re-run ``install.sh``. No warning and no menu entry
+       means the atlas clone predates plugins altogether: pull it.
