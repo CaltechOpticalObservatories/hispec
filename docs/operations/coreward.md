@@ -37,7 +37,7 @@ coreward status               # the active mode and everything it placed
 coreward verify               # exit 0 if the host matches the mode
 coreward mode tracking        # switch, and wait for coreward to confirm
 coreward mode released        # give everything back
-journalctl -u coreward -f     # placements, drift, warnings and errors
+journalctl -u coreward -f     # placements, drift, mode switches (who and from), problems
 ```
 
 A switch is refused while a thread of a rule marked `protect` is running;
