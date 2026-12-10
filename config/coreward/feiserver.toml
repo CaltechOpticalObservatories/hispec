@@ -1,0 +1,55 @@
+# coreward host config for the FEI server (hispecfei); installed to /etc/coreward/coreward.toml
+# by systemd/install.sh. See docs/operations/coreward.md.
+schema_version = 1
+
+[host]
+name = "feiserver"
+# Boots placing nothing. `coreward mode tracking` lasts until the next switch or reboot, and in
+# it the camera threads are placed every time they start
+default_mode = "released"
+shielded = "1-5"            # isolcpus=domain,0-5; core 0 keeps the kernel's own work
+housekeeping = "6-13"
+cache_ways = 12             # i5-13500E L3; no mode reserves ways yet
+audit_interval_s = 5.0      # one check costs about 28 ms here; new threads are placed when named
+
+[host.interrupts]
+archon_nic = "mlx5_*@pci:0000:02:00.*"     # both ports of the Archon network card, completion and async
+
+[modes.tracking]
+description = "Camera acquisition and processing on shielded cores, Archon interrupts off them"
+
+[[modes.tracking.thread]]
+name = "camerad:acq"
+unit = "hispec@hsfei_atcam.service"
+cpu = 2
+policy = "fifo"
+priority = 70
+
+[[modes.tracking.thread]]
+name = "camerad:proc"
+unit = "hispec@hsfei_atcam.service"
+cpu = 3
+policy = "fifo"
+priority = 70
+
+# Core 4, reserved for the tracking loop. Enable once it exists and names its thread; the name,
+# unit and priority below are placeholders
+# [[modes.tracking.thread]]
+# name = "hs:track"
+# unit = "hispec@<tracking loop instance>.service"
+# cpu = 4
+# policy = "fifo"
+# priority = 70
+
+# Core 5, reserved for the accelerometers. Enable once their reader exists and names its
+# thread; the name, unit and priority below are placeholders
+# [[modes.tracking.thread]]
+# name = "hs:accel"
+# unit = "hispec@<accelerometer instance>.service"
+# cpu = 5
+# policy = "fifo"
+# priority = 70
+
+[[modes.tracking.irq]]
+name = "archon_nic"
+cpus = "6-13"
