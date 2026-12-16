@@ -43,6 +43,9 @@ activating anything.
        https://github.com/CaltechOpticalObservatories/hispec.git /opt/hispec/app
    ```
 
+   This skips `external/coreward`, which only feiserver uses; `install.sh`
+   fetches it there (see [coreward](operations/coreward.md)).
+
 3. Install the deploy key. The lock references every extra, and the tracking
    camera repo is private, so each host needs its read-only key:
 

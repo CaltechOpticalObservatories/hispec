@@ -7,8 +7,8 @@ name = "feiserver"
 # Boots placing nothing. `coreward mode tracking` lasts until the next switch or reboot, and in
 # it the camera threads are placed every time they start
 default_mode = "released"
-shielded = "1-5"            # isolcpus=domain,0-5; core 0 keeps the kernel's own work
-housekeeping = "6-13"
+shielded = "1-5"            # the real-time cores isolated at boot (isolcpus=domain,1-5)
+housekeeping = "0,6-13"     # core 0 is not isolated and keeps the kernel's own work
 cache_ways = 12             # i5-13500E L3; no mode reserves ways yet
 audit_interval_s = 5.0      # one check costs about 28 ms here; new threads are placed when named
 

@@ -29,7 +29,9 @@
 # existing clone is never pulled or reset.
 #
 # feiserver also runs coreward, which keeps the camera's threads on
-# shielded cores; its config is config/coreward/feiserver.toml.
+# shielded cores. It is installed from the external/coreward submodule, which no
+# other host fetches, and is not a hispec daemon or part of the venv; its config
+# is config/coreward/feiserver.toml.
 #
 # feiserver also drives the fast steering mirror. The installer refuses to go on
 # without the PI GCS and LibFT4222 libraries, writes the FT4222 udev rule, and
@@ -68,8 +70,9 @@ VIEWER_URL=https://github.com/CaltechOpticalObservatories/atlas.git
 IMAGESTREAMIO_URL=https://github.com/milk-org/ImageStreamIO.git
 IMAGESTREAMIO_REF="${HISPEC_IMAGESTREAMIO_REF:-3b366508f79f996fc47c9006b09e074a2e6c9bc9}"
 IMAGESTREAMIO_CONFIG=/usr/local/lib/cmake/ImageStreamIOConfig.cmake
-# Not pinned: every run installs coreward's latest main
-COREWARD_URL=git@github.com:COO-Utilities/coreward.git
+# A submodule marked update = none, so only feiserver fetches the private repo
+COREWARD_PATH=external/coreward
+COREWARD_SRC="$REPO_DIR/$COREWARD_PATH"
 # instrumentctl's default operators' group for hispec; members may switch coreward modes
 COREWARD_GROUP=hispec-ops
 DEPLOY_KEY="${HISPEC_ETC_DIR:-/etc/hispec}/deploy-key"
@@ -306,11 +309,16 @@ if [[ $ROLE == "$CAMERA_ROLE" ]]; then
     COREWARD_CONFIG="$REPO_DIR/config/coreward/$ROLE.toml"
     # `hispec install` below creates the group too, but coreward's unit needs it first
     getent group "$COREWARD_GROUP" >/dev/null || groupadd --system "$COREWARD_GROUP"
-    COREWARD_BUILD=$(mktemp -d)
-    git clone --quiet --depth 1 "$COREWARD_URL" "$COREWARD_BUILD"
-    COREWARD_COMMIT=$(git -C "$COREWARD_BUILD" rev-parse --short HEAD)
-    "$COREWARD_BUILD/install.sh" "$COREWARD_GROUP" >/dev/null
-    rm -rf "$COREWARD_BUILD"
+    # --checkout overrides update = none. Like the rest of the checkout, an existing
+    # clone is installed as it is unless --checkout moves it
+    if [[ -n $CHECKOUT_REF || ! -f $COREWARD_SRC/install.sh ]]; then
+        git -C "$REPO_DIR" submodule update --quiet --init --checkout "$COREWARD_PATH"
+    fi
+    COREWARD_COMMIT=$(git -C "$COREWARD_SRC" rev-parse --short HEAD)
+    if [[ -n $(git -C "$COREWARD_SRC" status --porcelain --untracked-files=no) ]]; then
+        COREWARD_COMMIT+=", modified"
+    fi
+    "$COREWARD_SRC/install.sh" "$COREWARD_GROUP" >/dev/null
     coreward check --config "$COREWARD_CONFIG" >/dev/null
     install -m 0644 "$COREWARD_CONFIG" /etc/coreward/coreward.toml
     systemctl enable --quiet coreward
