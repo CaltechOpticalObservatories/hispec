@@ -863,14 +863,22 @@ wheels = [
 
 [[package]]
 name = "gammavac"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/gammavac" }
 dependencies = [
     { name = "hardware-device-base" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
-requires-dist = [{ name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" }]
+requires-dist = [
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
+    { name = "pytest", marker = "extra == 'dev'" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "googleapis-common-protos"
@@ -948,7 +956,6 @@ provides-extras = ["atcam", "atlas", "scripts"]
 
 [[package]]
 name = "hispec-fiber-switcher"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/hispec-fiber-switcher" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -962,7 +969,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base.git" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "pymcprotocol", specifier = ">=0.3.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
 ]
@@ -1006,7 +1013,6 @@ wheels = [
 
 [[package]]
 name = "inficon"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/inficon" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -1017,14 +1023,21 @@ dependencies = [
     { name = "pyserial" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "keyring" },
     { name = "libximc", specifier = ">=3.1.4" },
     { name = "pipython" },
     { name = "pyserial" },
+    { name = "pytest", marker = "extra == 'dev'" },
 ]
+provides-extras = ["dev"]
 
 [[package]]
 name = "influxdb-client"
@@ -1301,14 +1314,22 @@ wheels = [
 
 [[package]]
 name = "lakeshore"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/lakeshore" }
 dependencies = [
     { name = "hardware-device-base" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
-requires-dist = [{ name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" }]
+requires-dist = [
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
+    { name = "pytest", marker = "extra == 'dev'" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "libby"
@@ -1351,7 +1372,6 @@ wheels = [
 
 [[package]]
 name = "lightel-di2000"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/lightel" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -1608,7 +1628,6 @@ wheels = [
 
 [[package]]
 name = "newport"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/newport" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -1626,7 +1645,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'" },
     { name = "flake8", marker = "extra == 'dev'" },
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "pyserial", specifier = ">=3.4" },
     { name = "pytest", marker = "extra == 'dev'" },
 ]
@@ -1792,14 +1811,22 @@ wheels = [
 
 [[package]]
 name = "onewire"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/onewire" }
 dependencies = [
     { name = "hardware-device-base" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
-requires-dist = [{ name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" }]
+requires-dist = [
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
+    { name = "pytest", marker = "extra == 'dev'" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "opencv-python"
@@ -1936,7 +1963,6 @@ wheels = [
 
 [[package]]
 name = "ozoptics"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/ozoptics" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -1998,7 +2024,6 @@ wheels = [
 
 [[package]]
 name = "pdu"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/pdu" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -2007,17 +2032,23 @@ dependencies = [
     { name = "telnetlib3" },
 ]
 
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "paramiko" },
+    { name = "pytest", marker = "extra == 'dev'" },
     { name = "pyyaml" },
     { name = "telnetlib3" },
 ]
+provides-extras = ["dev"]
 
 [[package]]
 name = "pi"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/pi" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -2036,7 +2067,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'" },
     { name = "flake8", marker = "extra == 'dev'" },
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "pipython" },
     { name = "pytest", marker = "extra == 'dev'" },
 ]
@@ -2917,7 +2948,6 @@ wheels = [
 
 [[package]]
 name = "srs"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/srs" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -2937,7 +2967,6 @@ provides-extras = ["test"]
 
 [[package]]
 name = "standa"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/standa" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -2968,7 +2997,6 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "sunpower"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/sunpower" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -2987,7 +3015,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'" },
     { name = "flake8", marker = "extra == 'dev'" },
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "pyserial", specifier = ">=3.4" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-mock", marker = "extra == 'dev'" },
@@ -3009,7 +3037,6 @@ wheels = [
 
 [[package]]
 name = "thorlabs"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/thorlabs" }
 dependencies = [
     { name = "hardware-device-base" },
@@ -3028,7 +3055,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'" },
     { name = "flake8", marker = "extra == 'dev'" },
-    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.1" },
+    { name = "hardware-device-base", git = "https://github.com/COO-Utilities/hardware_device_base?rev=v1.0.2" },
     { name = "pyserial" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-mock", marker = "extra == 'dev'" },
@@ -3121,7 +3148,6 @@ wheels = [
 
 [[package]]
 name = "xeryon"
-version = "0.1.0"
 source = { editable = "src/hispec/driver/xeryon" }
 dependencies = [
     { name = "hardware-device-base" },
