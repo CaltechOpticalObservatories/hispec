@@ -31,7 +31,8 @@
 # feiserver also runs coreward, which keeps the camera's threads on
 # shielded cores. It is installed from the external/coreward submodule, which no
 # other host fetches, and is not a hispec daemon or part of the venv; its config
-# is config/coreward/feiserver.toml.
+# is config/coreward/feiserver.toml. Fetching it needs its own deploy key,
+# /etc/hispec/coreward-deploy-key.
 #
 # feiserver also drives the fast steering mirror. The installer refuses to go on
 # without the PI GCS and LibFT4222 libraries, writes the FT4222 udev rule, and
@@ -76,6 +77,14 @@ COREWARD_SRC="$REPO_DIR/$COREWARD_PATH"
 # instrumentctl's default operators' group for hispec; members may switch coreward modes
 COREWARD_GROUP=hispec-ops
 DEPLOY_KEY="${HISPEC_ETC_DIR:-/etc/hispec}/deploy-key"
+# coreward's own read-only deploy key, on feiserver. GitHub lets a deploy key read only the
+# repository it is registered on, so coreward's URL is rewritten to a host alias that ssh
+# pairs with this key, and every other github.com URL keeps the deploy key above
+COREWARD_KEY="${HISPEC_ETC_DIR:-/etc/hispec}/coreward-deploy-key"
+COREWARD_URL=git@github.com:COO-Utilities/coreward.git
+COREWARD_HOST=github.com-coreward
+# Root's only; rewritten on every run, and once more after --checkout's exec
+SSH_CONFIG=/run/hispec-install-ssh_config
 # Who may open the FT4222. Swap in another group (e.g. dialout) or set an
 # owning account (e.g. hsfei); an empty owner leaves the board owned by root
 FT4222_GROUP=hispec-ops
@@ -196,9 +205,27 @@ for extra in "${EXTRAS[@]}"; do
     EXTRA_FLAGS+=(--extra "$extra")
 done
 
-# Fetching with --checkout and syncing the lock reach the private camera repo
-if [[ -f "$DEPLOY_KEY" ]]; then
-    export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+# Fetching with --checkout and syncing the lock reach the private camera repo, and on
+# feiserver the private coreward repo
+SSH_OPTIONS="-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+if [[ -f "$COREWARD_KEY" ]]; then
+    trap 'rm -f "$SSH_CONFIG"' EXIT
+    cat >"$SSH_CONFIG" <<EOF
+Host $COREWARD_HOST
+    HostName github.com
+    HostKeyAlias github.com
+    IdentityFile $COREWARD_KEY
+Host github.com
+    IdentityFile $DEPLOY_KEY
+EOF
+    export GIT_SSH_COMMAND="ssh -F $SSH_CONFIG $SSH_OPTIONS"
+    # In the environment rather than a config file, so every git this script runs gets it,
+    # the submodule clone and uv's fetches included
+    export GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="url.git@$COREWARD_HOST:${COREWARD_URL#git@github.com:}.insteadOf"
+    export GIT_CONFIG_VALUE_0=$COREWARD_URL
+elif [[ -f "$DEPLOY_KEY" ]]; then
+    export GIT_SSH_COMMAND="ssh -i $DEPLOY_KEY $SSH_OPTIONS"
 fi
 
 if [[ -n $CHECKOUT_REF && -z ${HISPEC_INSTALL_CHECKED_OUT:-} ]]; then

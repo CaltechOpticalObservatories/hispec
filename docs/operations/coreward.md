@@ -129,16 +129,27 @@ systemctl --version | head -1
 stat -fc %T /sys/fs/cgroup              # expect cgroup2fs; the thread rules match by unit
 ```
 
-**3. The host can fetch coreward.** The submodule URL is
-`git@github.com:COO-Utilities/coreward.git`, so root on feiserver needs an SSH key
-that GitHub accepts for that repository. If `/etc/hispec/deploy-key` exists,
-`install.sh` uses it for every git command; a GitHub deploy key only covers the
-one repository it is registered on, so register a key on coreward as well. Test
-it with:
+**3. The host can fetch coreward.** coreward is private, and a GitHub deploy key
+reads only the one repository it is registered on, so `/etc/hispec/deploy-key`
+(the tracking camera's) cannot fetch it. feiserver has a second key for coreward,
+`/etc/hispec/coreward-deploy-key`. When it exists, `install.sh` rewrites coreward's
+URL to a host alias, `github.com-coreward`, that ssh pairs with this key (a git
+`insteadOf` rule), and every other GitHub URL keeps the camera key. Create the
+key once, as root on feiserver:
 
 ```bash
-sudo GIT_SSH_COMMAND="ssh -i /etc/hispec/deploy-key -o IdentitiesOnly=yes" \
-    git ls-remote git@github.com:COO-Utilities/coreward.git HEAD
+sudo ssh-keygen -t ed25519 -N '' -C 'feiserver: coreward read-only' \
+    -f /etc/hispec/coreward-deploy-key
+sudo cat /etc/hispec/coreward-deploy-key.pub
+```
+
+Add the printed public key to coreward on GitHub (Settings, Deploy keys, Add
+deploy key), leaving write access off. Then check that GitHub takes it for
+coreward:
+
+```bash
+sudo ssh -i /etc/hispec/coreward-deploy-key -o IdentitiesOnly=yes -T git@github.com
+# expect: Hi COO-Utilities/coreward! You've successfully authenticated, ...
 ```
 
 **4. irqbalance and tuned are off.** They move interrupts and priorities
@@ -374,14 +385,9 @@ coreward --version
 
 `--checkout` is what moves `external/coreward` to the new commit. A plain
 `git pull` with `git submodule update --init --recursive`, or `hispec update`,
-skips coreward because of `update = none`. After one of those, either re-run
-`install.sh --checkout main`, or move the submodule by hand and re-run
-`install.sh`:
-
-```bash
-sudo git -C /opt/hispec/app submodule update --init --checkout external/coreward
-sudo /opt/hispec/app/systemd/install.sh
-```
+skips coreward because of `update = none`. After one of those, re-run
+`install.sh --checkout main`; a bare `git` command as root cannot fetch coreward,
+since only `install.sh` sets up its key.
 
 ### Testing a coreward change on feiserver
 

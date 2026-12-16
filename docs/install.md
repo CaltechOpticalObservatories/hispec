@@ -55,7 +55,9 @@ activating anything.
 
    The key is generated once and registered as a read-only deploy key on
    `hispec-tracking-camera-instrument`; every host gets a copy of the same
-   private half.
+   private half. feiserver also needs `/etc/hispec/coreward-deploy-key` for
+   coreward, its own key since a deploy key reads one repository; see
+   [coreward](operations/coreward.md#before-the-first-install).
 
 4. Run the installer, naming every account that operates this host:
 
