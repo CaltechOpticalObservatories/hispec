@@ -291,18 +291,21 @@ The camera software comes with the ``feiserver`` role; see
 5. Real-Time Process Placement
 ==============================
 
-Only instrument code runs on the shielded cores 0-5. RT privileges are set up
-in :ref:`section-rt-privileges`.
+Cores 0-5 are isolated at boot (:ref:`section-grub`). Core 0 is the kernel's
+own core (timer tick, RCU), and the real-time instrument threads run on 1-5.
+coreward places them: it pins each named thread to its core at its real-time
+priority every time it starts, as set in ``config/coreward/feiserver.toml``; see
+:doc:`/operations/coreward`. RT privileges are set up in
+:ref:`section-rt-privileges`.
+
+To place a program by hand for a test, switch coreward to ``released`` first,
+or it puts its own placements back within seconds:
 
 .. code-block:: bash
 
-   # Direct affinity
-   taskset -c 0-5 chrt -f 80 ./camerad
-
-   # Or via cpuset shielding
-   sudo cset shield --cpu 0-5 --kthread=on
-   sudo cset shield --exec -- chrt -f 80 ./camerad
-   sudo cset shield --reset      # tear down
+   coreward mode released
+   taskset -c 2 chrt -f 80 ./program
+   coreward mode tracking        # when done
 
 Must never run on cores 0-5: VNC / Xvnc / Openbox, SSH sessions and shells,
 ``rsync`` / ``scp``, monitoring tools, and compilation.

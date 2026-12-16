@@ -9,15 +9,14 @@ that. It also moves the Archon network card's interrupts off the shielded cores,
 and can reserve part of the L3 cache for them.
 
 The camera module only names its threads (`camerad:acq`, `camerad:proc`).
-coreward matches those names against the host config and places each thread
-within about a millisecond of it being named, every time the camera starts.
+coreward matches those names against the host config and places each thread as
+soon as it is named (0.5 to 2.3 ms measured on feiserver), every time the camera
+starts.
 
-The design and its requirements are in
-{download}`the design document <../architecture/coreward-design-and-requirements.docx>`.
 coreward's own [README](https://github.com/COO-Utilities/coreward#readme) and
 [guide](https://github.com/COO-Utilities/coreward/blob/main/docs/guide.md) are
-the full reference for the config format, every log code and exit codes; this
-page covers running it on HISPEC.
+the full reference for its design, the config format, every log code and exit
+codes; this page covers running it on HISPEC.
 
 ## How it fits into HISPEC
 
@@ -77,7 +76,7 @@ The core layout on feiserver (i5-13500E):
 
 | Cores | Use |
 |---|---|
-| 0 | Housekeeping, not isolated: the kernel's own per-core work. Interrupts are kept off it too |
+| 0 | The kernel's core: isolated at boot, so no service or daemon runs there, but it keeps the timer tick and runs RCU work for the other cores. Not used by coreward |
 | 1 | Real-time, shielded, unused |
 | 2 | Real-time, shielded: `camerad:acq` in `tracking` |
 | 3 | Real-time, shielded: `camerad:proc` in `tracking` |
@@ -85,11 +84,13 @@ The core layout on feiserver (i5-13500E):
 | 5 | Real-time, shielded: reserved for the accelerometer reader (rule commented out until it exists) |
 | 6-13 | Housekeeping: the OS, every other daemon, interrupts, and coreward itself |
 
-The real-time cores are 1-5. They must match the cores isolated on the kernel
-command line, `shielded` in the config, and every `cpu` a thread rule names;
-`coreward check` rejects a rule whose core is not shielded, and the daemon warns
-`not-isolated` for a shielded core the kernel did not isolate. Cores 0 and 6-13
-are `housekeeping` in the config.
+The real-time cores are 1-5: `shielded` in the config, and every `cpu` a thread
+rule names. They must be among the cores isolated on the kernel command line
+(0-5); `coreward check` rejects a rule whose core is not shielded, and the daemon
+warns `not-isolated` for a shielded core the kernel did not isolate. Cores 6-13
+are `housekeeping` in the config. Core 0 is in neither list: real-time threads
+there would share it with the tick, and coreward does its own work (such as the
+cache registers) on a housekeeping core, so listing 0 would put that work on it.
 
 Switch to `tracking` once, not each time the camera starts. A mode stays in
 effect until the next switch or a reboot, and while `tracking` is active
@@ -108,15 +109,15 @@ not create it. The kernel command line is set up in the
 [FEI real-time build notes](../build_notes/FEI_build/rt_build.rst):
 
 ```bash
-cat /proc/cmdline                       # expect isolcpus=domain,1-5 nohz_full=1-5 rcu_nocbs=1-5
-cat /sys/devices/system/cpu/isolated    # expect 1-5
-cat /sys/devices/system/cpu/nohz_full   # expect 1-5
+cat /proc/cmdline                       # expect isolcpus=domain,0-5 rcu_nocbs=0-5 nohz_full=0-5 irqaffinity=6-13
+cat /sys/devices/system/cpu/isolated    # expect 0-5
+cat /sys/devices/system/cpu/nohz_full   # expect 1-5: the kernel keeps the tick on core 0
 lscpu -e=CPU,CORE,MAXMHZ                # 0-5 are the performance cores, 6-13 the efficient ones
 ```
 
-If the isolated cores differ from 1-5, change `shielded`, `housekeeping` and the
-thread rules' `cpu` in `config/coreward/feiserver.toml` to match before
-installing.
+If the isolated cores differ, change `shielded`, `housekeeping` and the thread
+rules' `cpu` in `config/coreward/feiserver.toml` to match before installing:
+`shielded` must be isolated cores other than core 0.
 
 **2. The host meets coreward's minimums**: Linux 6.6, systemd 245, Python 3.11.
 coreward's installer refuses to go on otherwise, and `install.sh` stops with it.
@@ -189,9 +190,11 @@ coreward status                         # the active mode and everything it plac
 journalctl -u coreward -b -g capability # what the host offers, one line each
 ```
 
-The `capability` lines report what coreward found at start: isolation, the
-real-time kernel, cgroup v2, interrupt affinity and cache allocation. Each one
-the host lacks is a warning saying what coreward does without it.
+The `capability` lines report what coreward found at start: process events
+(placing a thread as it is named), the real-time kernel, cgroup v2 (needed by the
+`unit` in each thread rule), where interrupts fire, and cache allocation. Each
+one the host lacks is a warning saying what coreward does without it. A shielded
+core the kernel did not isolate is reported separately, as `not-isolated`.
 
 ## Running a tracking session
 
