@@ -338,20 +338,38 @@ if [[ $ROLE == "$CAMERA_ROLE" ]]; then
     getent group "$COREWARD_GROUP" >/dev/null || groupadd --system "$COREWARD_GROUP"
     # --checkout overrides update = none. Like the rest of the checkout, an existing
     # clone is installed as it is unless --checkout moves it
-    if [[ -n $CHECKOUT_REF || ! -f $COREWARD_SRC/install.sh ]]; then
-        git -C "$REPO_DIR" submodule update --quiet --init --checkout "$COREWARD_PATH"
+    COREWARD_KEPT=""
+    if [[ -n $CHECKOUT_REF || ! -f $COREWARD_SRC/install.sh ]] &&
+        ! git -C "$REPO_DIR" submodule update --quiet --init --checkout "$COREWARD_PATH"; then
+        # Until root can read the private repo (see $COREWARD_KEY), the host keeps the
+        # coreward it has rather than the whole setup stopping here
+        if [[ -f $COREWARD_SRC/install.sh ]]; then
+            echo "warning: cannot fetch coreward; installing the clone already in $COREWARD_SRC" >&2
+        elif command -v coreward >/dev/null; then
+            COREWARD_KEPT=$(coreward --version)
+            echo "warning: cannot fetch coreward; keeping the installed $COREWARD_KEPT" >&2
+        else
+            echo "error: cannot fetch coreward, and none is installed; see docs/operations/coreward.md" >&2
+            exit 1
+        fi
     fi
-    COREWARD_COMMIT=$(git -C "$COREWARD_SRC" rev-parse --short HEAD)
-    if [[ -n $(git -C "$COREWARD_SRC" status --porcelain --untracked-files=no) ]]; then
-        COREWARD_COMMIT+=", modified"
+    if [[ -z $COREWARD_KEPT ]]; then
+        COREWARD_COMMIT=$(git -C "$COREWARD_SRC" rev-parse --short HEAD)
+        if [[ -n $(git -C "$COREWARD_SRC" status --porcelain --untracked-files=no) ]]; then
+            COREWARD_COMMIT+=", modified"
+        fi
+        "$COREWARD_SRC/install.sh" "$COREWARD_GROUP" >/dev/null
     fi
-    "$COREWARD_SRC/install.sh" "$COREWARD_GROUP" >/dev/null
     coreward check --config "$COREWARD_CONFIG" >/dev/null
     install -m 0644 "$COREWARD_CONFIG" /etc/coreward/coreward.toml
     systemctl enable --quiet coreward
     # A restart picks up a new coreward or config and resumes the active mode
     systemctl restart coreward
-    echo "installed coreward $COREWARD_COMMIT with $COREWARD_CONFIG"
+    if [[ -n $COREWARD_KEPT ]]; then
+        echo "kept $COREWARD_KEPT, installed $COREWARD_CONFIG"
+    else
+        echo "installed coreward $COREWARD_COMMIT with $COREWARD_CONFIG"
+    fi
 fi
 
 # Pinned, so re-running the installer cannot resolve with a different uv

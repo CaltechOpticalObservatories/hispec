@@ -51,7 +51,11 @@ When the host role is `feiserver`, `systemd/install.sh`:
    coreward modes.
 2. Fetches `external/coreward` at the commit hispec records, if it is not there
    yet or `--checkout` was given. Otherwise it uses the existing clone as it is,
-   local edits included, the same as the rest of the checkout.
+   local edits included, the same as the rest of the checkout. If the fetch
+   fails (root cannot read coreward; see
+   [Before the first install](#before-the-first-install), step 3), it warns and goes on with
+   the existing clone, or else keeps the coreward already installed; it stops
+   only when there is neither.
 3. Runs coreward's own `install.sh hispec-ops`, which checks the kernel, systemd
    and Python versions, then installs `/usr/local/bin/coreward`,
    `coreward.service`, and a drop-in that gives `hispec-ops` the right to switch
@@ -401,7 +405,7 @@ has edits.
 
 | Symptom | What to do |
 |---|---|
-| `install.sh` stops at `git submodule update` with a permission error | Root cannot fetch coreward; see [Before the first install](#before-the-first-install), step 3 |
+| `warning: cannot fetch coreward` (or `error:` on a host without coreward) | Root cannot read coreward; see [Before the first install](#before-the-first-install), step 3. The host keeps the coreward it has meanwhile |
 | `install.sh: coreward needs ...` | The host is below coreward's minimums; see step 2 |
 | `coreward mode` says it cannot write `/run/coreward/active` | You are not in `hispec-ops`, or joined it after logging in: log in again |
 | `coreward mode` says the daemon did not apply the mode | `systemctl status coreward` and `journalctl -u coreward -b` |
