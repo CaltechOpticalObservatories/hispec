@@ -60,3 +60,8 @@
 	path = src/hispec/driver/lightel
 	url = https://github.com/COO-Utilities/lightel
 	branch = main
+[submodule "external/coreward"]
+	path = external/coreward
+	url = git@github.com:COO-Utilities/coreward.git
+	branch = main
+	update = none

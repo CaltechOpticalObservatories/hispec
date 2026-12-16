@@ -356,12 +356,15 @@ As-built Result
 GRUB Kernel Parameters **[reboot]**
 -----------------------------------
 
-Cores **0-5** are shielded from the scheduler, RCU callbacks and the timer
-tick. Edit ``/etc/default/grub``:
+Cores **0-5** are isolated from the scheduler and RCU callbacks, and **1-5**
+also from the timer tick: the kernel keeps the tick on core 0, the boot core,
+for timekeeping. Core 0 is therefore the kernel's own core, and the real-time
+instrument threads run on 1-5, placed there by coreward
+(:doc:`/operations/coreward`). Edit ``/etc/default/grub``:
 
 .. code-block:: text
 
-   GRUB_CMDLINE_LINUX_DEFAULT="quiet clocksource=tsc tsc=reliable nmi_watchdog=0 nosoftlockup isolcpus=domain,0-5 rcu_nocbs=0-5 nohz_full=0-5 irqaffinity=6-15 kthread_cpus=6-15"
+   GRUB_CMDLINE_LINUX_DEFAULT="quiet clocksource=tsc tsc=reliable nmi_watchdog=0 nosoftlockup isolcpus=domain,0-5 rcu_nocbs=0-5 nohz_full=0-5 irqaffinity=6-13 kthread_cpus=6-13"
 
 .. list-table::
    :header-rows: 1
@@ -380,10 +383,10 @@ tick. Edit ``/etc/default/grub``:
    * - ``rcu_nocbs=0-5``
      - Offload RCU callbacks from the isolated cores
    * - ``nohz_full=0-5``
-     - Stop the tick when one task is runnable
-   * - ``irqaffinity=6-15``
+     - Stop the tick when one task is runnable (on 1-5; core 0 keeps it)
+   * - ``irqaffinity=6-13``
      - Direct hardware IRQs to housekeeping cores
-   * - ``kthread_cpus=6-15``
+   * - ``kthread_cpus=6-13``
      - Restrict kernel threads to housekeeping cores
 
 .. warning::
@@ -397,7 +400,7 @@ tick. Edit ``/etc/default/grub``:
    # After boot
    cat /proc/cmdline
    cat /sys/devices/system/cpu/isolated       # 0-5
-   cat /sys/devices/system/cpu/nohz_full      # 0-5
+   cat /sys/devices/system/cpu/nohz_full      # 1-5
 
 IRQs still bound to a shielded core after reboot are typically PCIe devices.
 Rebinding them is not trivial or safe; they are left as-is and jitter has been
@@ -565,7 +568,7 @@ Reboot, then record the results as the as-built baseline.
      - matches :ref:`section-grub`
    * - Isolated / tickless cores
      - ``cat /sys/devices/system/cpu/{isolated,nohz_full}``
-     - ``0-5``
+     - ``0-5`` and ``1-5``
    * - IRQ affinity
      - ``cat /proc/irq/*/smp_affinity_list``
      - none confined to 0-5 (PCIe excepted)
@@ -599,12 +602,12 @@ Latency Baseline
 
 .. code-block:: bash
 
-   # 30 min, RT prio 80, one thread per shielded core
-   sudo cyclictest -m -S -p80 -i200 -h400 -D30m -a 0-5 > cyclictest_baseline.txt
+   # 30 min, RT prio 80, one thread per real-time core
+   sudo cyclictest -m -S -p80 -i200 -h400 -D30m -a 1-5 > cyclictest_baseline.txt
 
    # Repeat while stressing the housekeeping cores
-   stress-ng --cpu 8 --taskset 6-15 --timeout 30m &
-   sudo cyclictest -m -S -p80 -i200 -h400 -D30m -a 0-5 > cyclictest_loaded.txt
+   stress-ng --cpu 8 --taskset 6-13 --timeout 30m &
+   sudo cyclictest -m -S -p80 -i200 -h400 -D30m -a 1-5 > cyclictest_loaded.txt
 
 A large gap between loaded and idle max latency means something is still
 running on the isolated cores; recheck ``irqaffinity`` first.
