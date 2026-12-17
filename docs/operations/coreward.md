@@ -316,6 +316,52 @@ The same codes apply to every command, so scripts can rely on them:
 
 Every command also takes `--json` to print one JSON document instead of text.
 
+## What good looks like on feiserver
+
+Measured with coreward 1.0.0 on 2026-12-16, during a guiding freerun
+(`run_atcam_script.py -m guiding -e rx -r 50 -a -f`). Anything outside these is
+worth a look.
+
+| Check | How | Expect |
+|---|---|---|
+| Started cleanly | `journalctl -u coreward -g capability -o cat -n 5` | five lines, all `info` |
+| Host matches the mode | `coreward verify` | exit 0 |
+| Everything placed | `coreward status` | 32 lines `ok`: the two camera threads and the Archon card's 30 interrupts |
+| Camera threads | step 4 above | `camerad:acq` on 2, `camerad:proc` on 3, both `FF` 70 |
+| Placement time | `journalctl -u coreward -g placed` | 0.2 to 2.4 ms from the thread being named; `place-slow` above 1 ms clears itself |
+| Archon interrupts | `grep mlx5 /proc/interrupts`, twice 10 s apart | the columns for cores 1-5 do not change; about 410 to 434 a second on 6-13 |
+| A thread moved by hand | `taskset` it, wait 6 s | back on its core, journal `[drift] ... reapplied` |
+| Release | `coreward mode released` | both threads on 6-13, `TS`, as before |
+| Readout rate | the freerun's own output | about 60 frames a second, unchanged by the mode |
+| Camera cores while reading out | `sudo turbostat --cpu 2,3 --interval 5` | about 0.5 % busy, idle only in C1, about 1 GHz while working (expected, see below) |
+
+## Measured decisions
+
+Each was measured on feiserver with the camera reading out. The raw data is kept
+outside the repo, on venus in `~elijahab/hispec-dev/coreward-work/measurements/`.
+
+**Archon interrupts stay on 6-13, not on the acquisition core** (2026-12-11).
+Routing the Archon card's receive interrupts to core 2, next to `camerad:acq`,
+works and loses nothing, but gains no timing (readout jitter 325 µs peak to peak
+on 6-13 against 363 µs on core 2) and costs acq: its CPU time doubled and its
+wake-ups went from 185 to 1,106 a second, because the interrupt thread (fifo 50)
+wakes acq (fifo 70) for every packet. Still to try: the interrupt thread above
+acq (fifo 75).
+
+**Core 0 is in neither list.** It is isolated but keeps the kernel's timer tick
+and RCU work, so coreward places nothing there and does its own work on 6-13.
+
+**CPU power management stays at the defaults** (2026-12-16). The camera cores
+only ever idle in C1 (no cpuidle driver registers), so waking from deep idle is
+not a source of jitter. They do their work at about 1 GHz: acq's work per frame
+is about 90 µs, too short for the clock to rise. Energy preference
+`performance` and a 2.4 GHz minimum clock raised that only to about 1.2 GHz,
+without any cost in power or temperature. At 60 frames a second the work is
+0.5 % of each frame, so the clock does not limit the camera. Likely cause: C1E
+auto-promotion, a BIOS setting (check with
+`sudo turbostat --debug --num_iterations 1 --interval 1 2>&1 | grep -i c1e`).
+Revisit with the tracking loop, where latency matters.
+
 ## Changing the config
 
 The config lives in this repository; never edit `/etc/coreward/coreward.toml` on
