@@ -357,10 +357,11 @@ not a source of jitter. They do their work at about 1 GHz: acq's work per frame
 is about 90 µs, too short for the clock to rise. Energy preference
 `performance` and a 2.4 GHz minimum clock raised that only to about 1.2 GHz,
 without any cost in power or temperature. At 60 frames a second the work is
-0.5 % of each frame, so the clock does not limit the camera. Likely cause: C1E
-auto-promotion, a BIOS setting (check with
-`sudo turbostat --debug --num_iterations 1 --interval 1 2>&1 | grep -i c1e`).
-Revisit with the tracking loop, where latency matters.
+0.5 % of each frame, so the clock does not limit the camera. C1E
+auto-promotion is enabled (`MSR_IA32_POWER_CTL` 0x00e4005b, checked 2026-12-16);
+it lowers the clock in idle, which is the likely reason each wake starts slow.
+It is a BIOS setting for the whole machine. Revisit with the tracking loop, where
+latency matters.
 
 ## Changing the config
 
