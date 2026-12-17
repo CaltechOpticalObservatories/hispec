@@ -52,6 +52,8 @@ priority = 70
 # policy = "fifo"
 # priority = 70
 
+# Not on core 2 with acq: measured 2026-12-11, it doubled acq's CPU with no timing gain
+# (docs/operations/coreward.md, Measured decisions)
 [[modes.tracking.irq]]
 name = "archon_nic"
 cpus = "6-13"

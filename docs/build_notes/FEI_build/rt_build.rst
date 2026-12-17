@@ -406,6 +406,12 @@ IRQs still bound to a shielded core after reboot are typically PCIe devices.
 Rebinding them is not trivial or safe; they are left as-is and jitter has been
 confirmed within spec.
 
+CPU power management on the shielded cores is left at the defaults: the kernel
+idles them in C1 only, and ``intel_pstate`` keeps ``powersave`` with
+``balance_performance``. Raising the energy preference or the minimum clock was
+measured and gained little; see "Measured decisions" in
+:doc:`/operations/coreward`.
+
 Disable irqbalance
 ------------------
 
