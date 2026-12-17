@@ -120,8 +120,9 @@ members = ["src/hispec/driver/*", "gui"]
 exclude = ["src/hispec/driver/tracking_camera", "src/hispec/driver/fib"]
 
 [tool.uv]
-# The drivers pin this to v1.0.0, v1.0.1 and unpinned between them, and uv
-# allows one URL per package. Without an override nothing resolves at all.
+# uv allows one URL per package, so a driver pinning another release than the
+# rest would stop everything resolving. The override picks the one release for
+# all of them; keep it at the version the drivers pin.
 override-dependencies = [
-    "hardware_device_base @ git+https://github.com/COO-Utilities/hardware_device_base@v1.0.1",
+    "hardware_device_base @ git+https://github.com/COO-Utilities/hardware_device_base@v1.0.2",
 ]
