@@ -5,7 +5,9 @@ quiet core: a wake-up that comes late is a lost frame. The kernel keeps its own
 work off cores 0-5 (`isolcpus=`), but nothing in Linux puts a given thread on a
 given core at real-time priority and keeps it there.
 [coreward](https://github.com/COO-Utilities/coreward) does, on feiserver only, and
-also keeps the Archon network card's interrupts off those cores.
+also keeps the Archon network card's interrupts off those cores. With it, the
+timing jitter between frames is about 0.1 % of a frame (see
+[Measured decisions](#measured-decisions)).
 
 ## Using it
 
@@ -63,9 +65,9 @@ The L3 cache can be split per core, but no mode reserves any yet.
 
 ## What good looks like on feiserver
 
-Measured with coreward 1.0.0 on 2026-12-16, during a guiding freerun
-(`run_atcam_script.py -m guiding -e rx -r 50 -a -f`). Anything outside these is
-worth a look.
+Measured with coreward 1.0.0 on 2026-12-16 and 2026-12-18, during a guiding
+freerun (`run_atcam_script.py -m guiding -e rx -r 50 -a -f`). Anything outside
+these is worth a look.
 
 | Check | How | Expect |
 |---|---|---|
@@ -78,6 +80,7 @@ worth a look.
 | A thread moved by hand | `taskset` it, wait 6 s | back on its core, journal `[drift] ... reapplied` |
 | Release | `coreward mode released` | both threads on 6-13, `TS`, as before |
 | Readout rate | the freerun's own output | about 60 frames a second, unchanged by the mode |
+| Frame timing jitter | camerad's own summary every 1000 frames: `journalctl -u hispec@hsfei_atcam -o cat \| grep -A 2 'readout duration'` | after the first block (start-up), `stddev` 16 to 20 µs, about 0.1 % of the 16.7 ms frame; `peak2peak` 300 to 370 µs |
 | Camera cores while reading out | `sudo turbostat --cpu 2,3 --interval 5` | about 0.5 % busy, idle only in C1, about 1 GHz while working (see [Measured decisions](#measured-decisions)) |
 
 ---
@@ -269,6 +272,26 @@ change on feiserver first, edit `/opt/hispec/app/external/coreward` and run
 
 Each was measured on feiserver with the camera reading out. The raw data is kept
 outside the repo, on venus in `~elijahab/hispec-dev/coreward-work/measurements/`.
+
+**Use `tracking` while reading out** (2026-12-18). A reader on the camera's shared
+memory stream recorded when each frame was published, against the Archon's own
+timestamp: guiding `rx` autofetch, 2 minutes per run, host otherwise idle. The
+Archon's frame interval never varied, so all the jitter is the host's. Jitter is
+the standard deviation of the interval between frames, also as a share of one
+frame:
+
+| Window | Frame | `tracking` | `released` | Peak to peak, `tracking` / `released` |
+|---|---|---|---|---|
+| 50x50 | 16.74 ms (59.7 Hz) | 15.9 µs, 0.095 % | 22.3 µs, 0.133 % | 1.3 % / 1.4 % of a frame |
+| 32x32 | 7.31 ms (136.8 Hz) | 13.5 µs, 0.185 % | 20.6 µs, 0.281 % | 1.5 % / 10.1 % of a frame |
+
+`tracking` lowers the jitter by about a third and bounds the worst frame: at 32x32
+the latest was 48 µs late, against 374 µs in `released`. No frame was lost in
+either mode. One of the two `tracking` runs at 50x50 rose to 0.19 % partway
+through, already at frame arrival, with no cause found; the repeat did not. The
+reader itself ran at normal priority on a housekeeping core, as a tracking loop
+might: it woke about 15 µs after each frame, but up to 3 ms late, more than the
+camera's own jitter. The tracking loop needs its own shielded core (4) and rule.
 
 **Archon interrupts stay on 6-13, not on the acquisition core** (2026-12-11).
 Routing the Archon card's receive interrupts to core 2, next to `camerad:acq`,
