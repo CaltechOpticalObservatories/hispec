@@ -4,9 +4,9 @@ schema_version = 1
 
 [host]
 name = "feiserver"
-# Boots placing nothing. `coreward mode tracking` lasts until the next switch or reboot, and in
-# it the camera threads are placed every time they start
-default_mode = "released"
+# Boots in tracking: the Archon interrupts move to 6-13 at once, and the camera threads are
+# placed every time they start. `coreward mode released` lasts until the next switch or reboot
+default_mode = "tracking"
 shielded = "1-5"            # isolcpus=domain,0-5; core 0 keeps the kernel's own work
 # Core 0 is neither: it carries the timer tick and RCU, so coreward places nothing there and
 # does none of its own work there

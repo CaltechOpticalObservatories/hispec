@@ -14,17 +14,19 @@ timing jitter between frames is about 0.1 % of a frame (see
 Everything runs as a member of `hispec-ops` on feiserver:
 
 ```bash
-coreward mode tracking      # place the camera threads; exits 0 once applied
+coreward mode               # the current mode: tracking, unless someone released it
 coreward verify             # exit 0: the host matches the mode
 coreward status             # everything placed, one line each
 coreward mode released      # give everything back
+coreward mode tracking      # place everything again; exits 0 once applied
 journalctl -u coreward -p warning -b    # anything wrong since boot
 ```
 
-- **Switch once, not per exposure.** In `tracking`, coreward places the camera
-  threads every time they start, including after `hispec restart hsfei_atcam`,
-  until the next switch.
-- **A reboot returns to `released`.** Switch to `tracking` again after every boot.
+- **feiserver boots in `tracking`.** coreward places the camera threads every
+  time they start, including after `hispec restart hsfei_atcam`, so there is
+  nothing to switch per session or exposure.
+- **A switch lasts until the next reboot.** After `coreward mode released`, a
+  reboot returns to `tracking`.
 - **Working by hand** (`taskset`, `chrt`, `cyclictest`): switch to `released`
   first, or coreward puts its placements back within seconds.
 - **Stopping the service does not give anything back.** Switch to `released`
@@ -41,7 +43,7 @@ journalctl -u coreward -p warning -b    # anything wrong since boot
 | The Archon's interrupts stay off the real-time cores | All 30 vectors of the card are set to cores 6-13, and the core each one actually fires on is reported | `coreward status` (`fires on`); `/proc/interrupts` |
 | Everything is given back | It records each item's original cores, priority or register before changing it, saves that in `/run/coreward/status.json`, and restores it on `released`, even after a daemon restart. Nothing it did not set is touched | `coreward mode released`, then `coreward status` |
 | It warns instead of fighting | Services that move interrupts or priorities (irqbalance, tuned), a shielded core the kernel did not isolate, and stray threads on shielded cores are reported, not overridden | journal `[conflicting-service]`, `[not-isolated]`, `[unmanaged-thread]` |
-| It fails safe | A config is checked before it is installed and an invalid one is refused; the host boots placing nothing; a switch either applies or reports why with an exit code | `coreward check`; exit codes below |
+| It fails safe | A config is checked before it is installed and an invalid one is refused; a switch either applies or reports why with an exit code; `released` gives everything back at any time | `coreward check`; exit codes below |
 | It costs little | It runs at normal priority on the housekeeping cores, as root limited to two capabilities (`CAP_SYS_NICE`, `CAP_SYS_RAWIO`), and systemd restarts it on failure. About 1 % of one housekeeping core | `systemctl status coreward` |
 
 ## Cores and modes on feiserver
@@ -58,8 +60,8 @@ journalctl -u coreward -p warning -b    # anything wrong since boot
 
 | Mode | What it does |
 |---|---|
-| `released` | Places nothing and gives back everything. The mode after every boot |
-| `tracking` | `camerad:acq` on 2 and `camerad:proc` on 3, both `SCHED_FIFO` 70, only for `hispec@hsfei_atcam.service`; the Archon card's interrupts on 6-13 |
+| `tracking` | `camerad:acq` on 2 and `camerad:proc` on 3, both `SCHED_FIFO` 70, only for `hispec@hsfei_atcam.service`; the Archon card's interrupts on 6-13. The mode after every boot |
+| `released` | Places nothing and gives back everything, until the next switch or reboot |
 
 The L3 cache can be split per core, but no mode reserves any yet.
 
@@ -73,6 +75,7 @@ these is worth a look.
 |---|---|---|
 | Started cleanly | `journalctl -u coreward -g capability -o cat -n 5` | five lines, all `info` |
 | Host matches the mode | `coreward verify` | exit 0 |
+| After a reboot | `coreward mode`; `journalctl -u coreward -b -g mode -o cat` | `tracking`; `tracking: applying (at start, ...)` |
 | Everything placed | `coreward status` | 32 lines `ok`: the two camera threads and the Archon card's 30 interrupts |
 | Camera threads | the `ps` command in [A tracking session in detail](#a-tracking-session-in-detail) | `camerad:acq` on 2, `camerad:proc` on 3, both `FF` 70 |
 | Placement time | `journalctl -u coreward -g placed` | 0.2 to 2.4 ms from the thread being named; `place-slow` above 1 ms clears itself |
@@ -163,7 +166,8 @@ sudo /opt/hispec/app/systemd/install.sh --host-role feiserver alice bob
 ```
 
 The role is then recorded in `/etc/hispec/host`, so later runs need no arguments.
-The output includes `installed coreward <commit> with <config>`. Operators join
+The output includes `installed coreward <commit> with <config>`, and coreward
+starts in `tracking` right away. Operators join
 `hispec-ops` and must log in again before they can switch modes
 (`id -nG | tr ' ' '\n' | grep -x hispec-ops`).
 
@@ -171,7 +175,7 @@ The output includes `installed coreward <commit> with <config>`. Operators join
 
 ```bash
 hispec status hsfei_atcam               # start the camera if needed: hispec start hsfei_atcam
-coreward mode tracking
+coreward mode                           # tracking; if released, coreward mode tracking
 coreward verify                         # prints only what differs
 ```
 
@@ -185,8 +189,8 @@ grep mlx5 /proc/interrupts              # Archon card: counts grow only on 6-13
 ```
 
 Placements, repaired drift, switches (with who asked) and problems go to the
-journal: `journalctl -u coreward -f`. When tracking is over,
-`coreward mode released`.
+journal: `journalctl -u coreward -f`. Nothing needs releasing after a session;
+release only to work on the cores by hand.
 
 A switch is refused (exit 2) while a thread of a rule marked `protect` runs;
 `--force` overrides. No feiserver rule is marked `protect` yet.
