@@ -100,7 +100,7 @@ Python. Only feiserver installs it.
 | `config/coreward/feiserver.toml` | The feiserver config: cores, modes, thread and interrupt rules |
 | `systemd/install.sh` | The step that installs coreward and its config on feiserver |
 
-The submodule is marked `update = none` because coreward is private:
+The submodule is marked `update = none` because only feiserver uses it:
 `git clone --recurse-submodules`, `git submodule update` and CI all skip it. Only
 `install.sh` on feiserver fetches it.
 
@@ -145,34 +145,14 @@ uname -r; systemctl --version | head -1; /usr/bin/python3 --version
 stat -fc %T /sys/fs/cgroup              # cgroup2fs
 ```
 
-**3. Root can fetch coreward.** A GitHub deploy key reads one repository only, so
-the camera's `/etc/hispec/deploy-key` cannot fetch coreward. A second key,
-`/etc/hispec/coreward-deploy-key`, is used for coreward alone: `install.sh` points
-coreward's URL at a host alias paired with it (a git `insteadOf` rule). Create it
-once:
-
-```bash
-sudo ssh-keygen -t ed25519 -N '' -C 'feiserver: coreward read-only' \
-    -f /etc/hispec/coreward-deploy-key
-sudo cat /etc/hispec/coreward-deploy-key.pub
-```
-
-Add the public key to coreward on GitHub (Settings, Deploy keys, write access
-off), then check:
-
-```bash
-sudo ssh -i /etc/hispec/coreward-deploy-key -o IdentitiesOnly=yes -T git@github.com
-# Hi COO-Utilities/coreward! You've successfully authenticated, ...
-```
-
-**4. irqbalance and tuned are off.** They would fight coreward:
+**3. irqbalance and tuned are off.** They would fight coreward:
 
 ```bash
 systemctl is-active irqbalance tuned
 sudo systemctl disable --now irqbalance tuned   # if either is active
 ```
 
-**5. Install.** After cloning `/opt/hispec/app` as in [Install](../install.md),
+**4. Install.** After cloning `/opt/hispec/app` as in [Install](../install.md),
 give the role and the operators:
 
 ```bash
@@ -281,10 +261,9 @@ coreward --version
 ```
 
 Only `install.sh --checkout` moves the submodule: `hispec update` and
-`git submodule update` skip it, and root cannot fetch coreward without the key
-setup `install.sh` provides. To try a change on feiserver first, edit
-`/opt/hispec/app/external/coreward` and run `install.sh` without `--checkout`;
-the install line ends in `, modified`.
+`git submodule update` skip it, since it is marked `update = none`. To try a
+change on feiserver first, edit `/opt/hispec/app/external/coreward` and run
+`install.sh` without `--checkout`; the install line ends in `, modified`.
 
 ## Measured decisions
 
@@ -318,7 +297,7 @@ latency matters.
 
 | Symptom | What to do |
 |---|---|
-| `warning: cannot fetch coreward` (`error:` on a host without coreward) | Root cannot read coreward; see [First install](#first-install), step 3. The installed coreward is kept meanwhile |
+| `warning: cannot fetch coreward` (`error:` on a host without coreward) | Root could not reach GitHub. The installed coreward is kept meanwhile; run `install.sh` again once it can |
 | `install.sh: coreward needs ...` | The host is below coreward's minimums; see step 2 |
 | `coreward mode` cannot write `/run/coreward/active` | Not in `hispec-ops`, or joined after logging in: log in again |
 | `coreward mode` says the daemon did not apply the mode | `systemctl status coreward` and `journalctl -u coreward -b` |
