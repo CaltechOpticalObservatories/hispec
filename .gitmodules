@@ -62,6 +62,6 @@
 	branch = main
 [submodule "external/coreward"]
 	path = external/coreward
-	url = git@github.com:COO-Utilities/coreward.git
+	url = https://github.com/COO-Utilities/coreward.git
 	branch = main
 	update = none
