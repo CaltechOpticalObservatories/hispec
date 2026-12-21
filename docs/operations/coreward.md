@@ -5,24 +5,28 @@ quiet core: a wake-up that comes late is a lost frame. The kernel keeps its own
 work off cores 0-5 (`isolcpus=`), but nothing in Linux puts a given thread on a
 given core at real-time priority and keeps it there.
 [coreward](https://github.com/COO-Utilities/coreward) does, on feiserver only, and
-also keeps the Archon network card's interrupts off those cores.
+also keeps the Archon network card's interrupts off those cores. With it, the
+timing jitter between frames is about 0.1 % of a frame (see
+[Measured decisions](#measured-decisions)).
 
 ## Using it
 
 Everything runs as a member of `hispec-ops` on feiserver:
 
 ```bash
-coreward mode tracking      # place the camera threads; exits 0 once applied
+coreward mode               # the current mode: tracking, unless someone released it
 coreward verify             # exit 0: the host matches the mode
 coreward status             # everything placed, one line each
 coreward mode released      # give everything back
+coreward mode tracking      # place everything again; exits 0 once applied
 journalctl -u coreward -p warning -b    # anything wrong since boot
 ```
 
-- **Switch once, not per exposure.** In `tracking`, coreward places the camera
-  threads every time they start, including after `hispec restart hsfei_atcam`,
-  until the next switch.
-- **A reboot returns to `released`.** Switch to `tracking` again after every boot.
+- **feiserver boots in `tracking`.** coreward places the camera threads every
+  time they start, including after `hispec restart hsfei_atcam`, so there is
+  nothing to switch per session or exposure.
+- **A switch lasts until the next reboot.** After `coreward mode released`, a
+  reboot returns to `tracking`.
 - **Working by hand** (`taskset`, `chrt`, `cyclictest`): switch to `released`
   first, or coreward puts its placements back within seconds.
 - **Stopping the service does not give anything back.** Switch to `released`
@@ -39,7 +43,7 @@ journalctl -u coreward -p warning -b    # anything wrong since boot
 | The Archon's interrupts stay off the real-time cores | All 30 vectors of the card are set to cores 6-13, and the core each one actually fires on is reported | `coreward status` (`fires on`); `/proc/interrupts` |
 | Everything is given back | It records each item's original cores, priority or register before changing it, saves that in `/run/coreward/status.json`, and restores it on `released`, even after a daemon restart. Nothing it did not set is touched | `coreward mode released`, then `coreward status` |
 | It warns instead of fighting | Services that move interrupts or priorities (irqbalance, tuned), a shielded core the kernel did not isolate, and stray threads on shielded cores are reported, not overridden | journal `[conflicting-service]`, `[not-isolated]`, `[unmanaged-thread]` |
-| It fails safe | A config is checked before it is installed and an invalid one is refused; the host boots placing nothing; a switch either applies or reports why with an exit code | `coreward check`; exit codes below |
+| It fails safe | A config is checked before it is installed and an invalid one is refused; a switch either applies or reports why with an exit code; `released` gives everything back at any time | `coreward check`; exit codes below |
 | It costs little | It runs at normal priority on the housekeeping cores, as root limited to two capabilities (`CAP_SYS_NICE`, `CAP_SYS_RAWIO`), and systemd restarts it on failure. About 1 % of one housekeeping core | `systemctl status coreward` |
 
 ## Cores and modes on feiserver
@@ -56,21 +60,22 @@ journalctl -u coreward -p warning -b    # anything wrong since boot
 
 | Mode | What it does |
 |---|---|
-| `released` | Places nothing and gives back everything. The mode after every boot |
-| `tracking` | `camerad:acq` on 2 and `camerad:proc` on 3, both `SCHED_FIFO` 70, only for `hispec@hsfei_atcam.service`; the Archon card's interrupts on 6-13 |
+| `tracking` | `camerad:acq` on 2 and `camerad:proc` on 3, both `SCHED_FIFO` 70, only for `hispec@hsfei_atcam.service`; the Archon card's interrupts on 6-13. The mode after every boot |
+| `released` | Places nothing and gives back everything, until the next switch or reboot |
 
 The L3 cache can be split per core, but no mode reserves any yet.
 
 ## What good looks like on feiserver
 
-Measured with coreward 1.0.0 on 2026-12-16, during a guiding freerun
-(`run_atcam_script.py -m guiding -e rx -r 50 -a -f`). Anything outside these is
-worth a look.
+Measured with coreward 1.0.0 on 2026-12-16 and 2026-12-18, during a guiding
+freerun (`run_atcam_script.py -m guiding -e rx -r 50 -a -f`). Anything outside
+these is worth a look.
 
 | Check | How | Expect |
 |---|---|---|
 | Started cleanly | `journalctl -u coreward -g capability -o cat -n 5` | five lines, all `info` |
 | Host matches the mode | `coreward verify` | exit 0 |
+| After a reboot | `coreward mode`; `journalctl -u coreward -b -g mode -o cat` | `tracking`; `tracking: applying (at start, ...)` |
 | Everything placed | `coreward status` | 32 lines `ok`: the two camera threads and the Archon card's 30 interrupts |
 | Camera threads | the `ps` command in [A tracking session in detail](#a-tracking-session-in-detail) | `camerad:acq` on 2, `camerad:proc` on 3, both `FF` 70 |
 | Placement time | `journalctl -u coreward -g placed` | 0.2 to 2.4 ms from the thread being named; `place-slow` above 1 ms clears itself |
@@ -78,6 +83,7 @@ worth a look.
 | A thread moved by hand | `taskset` it, wait 6 s | back on its core, journal `[drift] ... reapplied` |
 | Release | `coreward mode released` | both threads on 6-13, `TS`, as before |
 | Readout rate | the freerun's own output | about 60 frames a second, unchanged by the mode |
+| Frame timing jitter | camerad's own summary every 1000 frames: `journalctl -u hispec@hsfei_atcam -o cat \| grep -A 2 'readout duration'` | after the first block (start-up), `stddev` 16 to 20 µs, about 0.1 % of the 16.7 ms frame; `peak2peak` 300 to 370 µs |
 | Camera cores while reading out | `sudo turbostat --cpu 2,3 --interval 5` | about 0.5 % busy, idle only in C1, about 1 GHz while working (see [Measured decisions](#measured-decisions)) |
 
 ---
@@ -160,7 +166,8 @@ sudo /opt/hispec/app/systemd/install.sh --host-role feiserver alice bob
 ```
 
 The role is then recorded in `/etc/hispec/host`, so later runs need no arguments.
-The output includes `installed coreward <commit> with <config>`. Operators join
+The output includes `installed coreward <commit> with <config>`, and coreward
+starts in `tracking` right away. Operators join
 `hispec-ops` and must log in again before they can switch modes
 (`id -nG | tr ' ' '\n' | grep -x hispec-ops`).
 
@@ -168,7 +175,7 @@ The output includes `installed coreward <commit> with <config>`. Operators join
 
 ```bash
 hispec status hsfei_atcam               # start the camera if needed: hispec start hsfei_atcam
-coreward mode tracking
+coreward mode                           # tracking; if released, coreward mode tracking
 coreward verify                         # prints only what differs
 ```
 
@@ -182,8 +189,8 @@ grep mlx5 /proc/interrupts              # Archon card: counts grow only on 6-13
 ```
 
 Placements, repaired drift, switches (with who asked) and problems go to the
-journal: `journalctl -u coreward -f`. When tracking is over,
-`coreward mode released`.
+journal: `journalctl -u coreward -f`. Nothing needs releasing after a session;
+release only to work on the cores by hand.
 
 A switch is refused (exit 2) while a thread of a rule marked `protect` runs;
 `--force` overrides. No feiserver rule is marked `protect` yet.
@@ -269,6 +276,44 @@ change on feiserver first, edit `/opt/hispec/app/external/coreward` and run
 
 Each was measured on feiserver with the camera reading out. The raw data is kept
 outside the repo, on venus in `~elijahab/hispec-dev/coreward-work/measurements/`.
+
+**Use `tracking` while reading out** (2026-12-18). A reader on the camera's shared
+memory stream recorded when each frame was published, against the Archon's own
+timestamp: guiding `rx` autofetch, 2 minutes per run, host otherwise idle. The
+Archon's frame interval never varied, so all the jitter is the host's. Jitter is
+the standard deviation of the interval between frames, also as a share of one
+frame:
+
+| Window | Frame | `tracking` | `released` | Peak to peak, `tracking` / `released` |
+|---|---|---|---|---|
+| 50x50 | 16.74 ms (59.7 Hz) | 15.9 µs, 0.095 % | 22.3 µs, 0.133 % | 1.3 % / 1.4 % of a frame |
+| 32x32 | 7.31 ms (136.8 Hz) | 13.5 µs, 0.185 % | 20.6 µs, 0.281 % | 1.5 % / 10.1 % of a frame |
+
+`tracking` lowers the jitter by about a third and bounds the worst frame: at 32x32
+the latest was 48 µs late, against 374 µs in `released`. No frame was lost in
+either mode. One of the two `tracking` runs at 50x50 rose to 0.19 % partway
+through, already at frame arrival, with no cause found; the repeat did not. The
+reader itself ran at normal priority on a housekeeping core, as a tracking loop
+might: it woke about 15 µs after each frame, but up to 3 ms late, more than the
+camera's own jitter. The tracking loop needs its own shielded core (4) and rule.
+
+**Preliminary testing: 10x10 at 1 kHz** (2026-12-18). One or two 2-minute runs
+per setup, not yet repeated. Same readout and reader as above at the smallest
+window (992.8 µs frame), against a target of under 1 % of a frame:
+
+| Setup | Jitter, share of a frame |
+|---|---|
+| `tracking` | 1.47 % |
+| `released` | 1.75 % |
+| Archon interrupts on core 2 with `camerad:acq` | 1.54 %, 1.57 % |
+| Same, plus 4 of 12 L3 ways for core 2 | 1.56 %, 1.55 % |
+| Reader on core 4 at fifo 70, as the tracking loop will be | 1.46 %, 1.47 % |
+| Cores 2-4 fixed at 4.0 GHz, never idle, 2 L3 ways each (one-off) | 1.37 %, 1.50 % |
+
+None reaches 1 %: the network card's hardware timestamps show the frames already
+arrive with 1.3 to 1.6 %, before the host does anything. The reader on core 4
+added nothing to the camera's jitter (4.8 % at normal priority on a housekeeping
+core). Full testing results will be in SharePoint.
 
 **Archon interrupts stay on 6-13, not on the acquisition core** (2026-12-11).
 Routing the Archon card's receive interrupts to core 2, next to `camerad:acq`,

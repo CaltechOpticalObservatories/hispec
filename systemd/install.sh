@@ -303,8 +303,7 @@ if [[ $ROLE == "$CAMERA_ROLE" ]]; then
     cmake --install "$PI_CPP_BUILD" | sed -n 's/^-- Installing: /installed /p'
 fi
 
-# Thread, interrupt and cache placement (coreward). The host config starts in released,
-# which changes nothing, until the tracking mode is validated on this host
+# Thread, interrupt and cache placement (coreward), in the host config's boot mode
 if [[ $ROLE == "$CAMERA_ROLE" ]]; then
     COREWARD_CONFIG="$REPO_DIR/config/coreward/$ROLE.toml"
     # `hispec install` below creates the group too, but coreward's unit needs it first
