@@ -297,6 +297,24 @@ reader itself ran at normal priority on a housekeeping core, as a tracking loop
 might: it woke about 15 µs after each frame, but up to 3 ms late, more than the
 camera's own jitter. The tracking loop needs its own shielded core (4) and rule.
 
+**Preliminary testing: 10x10 at 1 kHz** (2026-12-18). One or two 2-minute runs
+per setup, not yet repeated. Same readout and reader as above at the smallest
+window (992.8 µs frame), against a target of under 1 % of a frame:
+
+| Setup | Jitter, share of a frame |
+|---|---|
+| `tracking` | 1.47 % |
+| `released` | 1.75 % |
+| Archon interrupts on core 2 with `camerad:acq` | 1.54 %, 1.57 % |
+| Same, plus 4 of 12 L3 ways for core 2 | 1.56 %, 1.55 % |
+| Reader on core 4 at fifo 70, as the tracking loop will be | 1.46 %, 1.47 % |
+| Cores 2-4 fixed at 4.0 GHz, never idle, 2 L3 ways each (one-off) | 1.37 %, 1.50 % |
+
+None reaches 1 %: the network card's hardware timestamps show the frames already
+arrive with 1.3 to 1.6 %, before the host does anything. The reader on core 4
+added nothing to the camera's jitter (4.8 % at normal priority on a housekeeping
+core). Full testing results will be in SharePoint.
+
 **Archon interrupts stay on 6-13, not on the acquisition core** (2026-12-11).
 Routing the Archon card's receive interrupts to core 2, next to `camerad:acq`,
 works and loses nothing, but gains no timing (readout jitter 325 µs peak to peak
