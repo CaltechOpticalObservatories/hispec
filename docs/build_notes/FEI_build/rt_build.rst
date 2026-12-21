@@ -188,17 +188,11 @@ Map the loopback alias in ``/etc/hosts``:
 User and Groups
 ---------------
 
-``hsfei``, created at install, is the only account on this machine. It runs
-the instrument software and owns the hardware device nodes.
-
-.. code-block:: bash
-
-   sudo groupadd -f hispecfei     # instrument / deployment group
-   sudo usermod -aG dialout,hispecfei hsfei
-
-.. note::
-   Group changes require a logout/login (or ``newgrp dialout`` for the current
-   shell). Confirm with ``id hsfei``.
+``hsfei``, created at install, is the only login on this machine. The
+instrument daemons do not run as ``hsfei``: the HISPEC installer
+(:ref:`section-python`) creates the ``hispec`` system account they run as and
+the ``hispec-ops`` group that owns the hardware device nodes, and enrols
+``hsfei`` in that group. No groups are added by hand here.
 
 SSH Keys and Hardening
 ----------------------
@@ -250,12 +244,16 @@ Create ``/etc/netplan/01-hispecfei.yaml``:
            addresses: [8.8.8.8, 1.1.1.1]
 
        # --- Archon fiber link (isolated, no gateway) ---
-       enp202s0f0np0:
+       enp2s0f1np1:
          dhcp4: no
-         addresses: [10.0.0.10/24]
-         mtu: 9000
+         addresses: [10.0.0.1/24]
+         optional: true
 
-Replace ``MGMT_IFACE`` with the real name from ``ip -br link``. Apply:
+Replace ``MGMT_IFACE`` with the real name from ``ip -br link``. The Archon
+port keeps the default MTU of 1500, which all frame timing measurements used.
+``optional: true`` stops boot from waiting on the link when the Archon is off.
+An address added by hand with ``ip addr add`` is lost at reboot, and camerad
+then fails to connect with errno 115. Apply:
 
 .. code-block:: bash
 
@@ -276,7 +274,7 @@ port labelled **archon**, and verify:
 .. code-block:: bash
 
    ping -c 3 archon
-   ip -br addr show enp202s0f0np0
+   ip -br addr show enp2s0f1np1
 
 The ``10.0.0.0/24`` link has no default route on purpose: instrument traffic
 stays off the management network. See ``archongui.rst`` for Archon-side
@@ -406,8 +404,8 @@ IRQs still bound to a shielded core after reboot are typically PCIe devices.
 Rebinding them is not trivial or safe; they are left as-is and jitter has been
 confirmed within spec.
 
-CPU power management on the shielded cores is left at the defaults: the kernel
-idles them in C1 only, and ``intel_pstate`` keeps ``powersave`` with
+CPU power management on the shielded cores is left at the defaults: there is
+no cpuidle driver, so the kernel idles them in C1 only, and ``intel_pstate`` keeps ``powersave`` with
 ``balance_performance``. Raising the energy preference or the minimum clock was
 measured and gained little; see "Measured decisions" in
 :doc:`/operations/coreward`.
@@ -440,26 +438,23 @@ Keep every systemd service, present and future, off the shielded cores. Edit
 Check C-states
 --------------
 
-Confirm TCC (:ref:`section-bios`) disabled the deep C-states:
+Confirm no deep C-states are available (:ref:`section-bios`). With TCC Mode on,
+the kernel loads no cpuidle driver and ``/sys/devices/system/cpu/cpu*/cpuidle``
+does not exist:
 
 .. code-block:: bash
 
-   for cpu in /sys/devices/system/cpu/cpu*/cpuidle/state*; do
-       echo -n "$cpu: "; cat "$cpu"/name
-       echo -n "  Exit latency: ";     cat "$cpu"/latency
-       echo -n "  Disabled [1=yes]: "; cat "$cpu"/disable
-   done
+   cat /sys/devices/system/cpu/cpuidle/current_driver    # none
 
-Further Intel Optimizations (optional)
---------------------------------------
+Further Intel Optimizations
+---------------------------
 
-If the latency baseline (:ref:`section-verify`) is not tight enough, evaluate:
-
-* **Cache Allocation Technology (CAT):** partitions last-level cache so
-  housekeeping workloads cannot evict the RT task's working set.
-* **Speed Shift / HWP:** tunes frequency transitions on the isolated cores.
-
-See Canonical's `Optimizing real-time performance on Intel CPUs
+Cache Allocation Technology (CAT) and the energy preference (Speed Shift / HWP)
+were both measured on this machine with the camera reading out: L3 ways given
+to the camera cores through coreward, and a higher energy preference and
+minimum clock. Neither gained enough to keep; see "Measured decisions" in
+:doc:`/operations/coreward` and Canonical's `Optimizing
+real-time performance on Intel CPUs
 <https://documentation.ubuntu.com/real-time/latest/tutorial/intel-tcc/>`_.
 
 ----
@@ -503,7 +498,8 @@ block safe when a unit is absent.
    systemctl list-units --type=service --state=running
    systemctl list-timers --all
 
-Keep enabled: ``ssh``, ``systemd-networkd``, ``systemd-resolved`` and
+Keep enabled: ``ssh`` (started by ``ssh.socket`` on 26.04, so ``ssh.service``
+itself shows ``disabled``), ``systemd-networkd``, ``systemd-resolved`` and
 ``chrony``. ``ubuntu-advantage`` and ``ua-timer`` are only needed when Ubuntu
 Pro is attached (:ref:`section-rt-kernel`); drop them from the loop in that
 case. ``apport`` is Ubuntu's crash reporter and is not needed here. ``thermald`` and
@@ -560,9 +556,6 @@ Reboot, then record the results as the as-built baseline.
    * - Hostname
      - ``hostnamectl``
      - ``hispecfei``
-   * - User / groups
-     - ``id hsfei``
-     - ``dialout``, ``hispecfei``
    * - RT kernel
      - ``uname -a``
      - contains ``PREEMPT_RT``
@@ -571,7 +564,8 @@ Reboot, then record the results as the as-built baseline.
      - ``1``
    * - Kernel cmdline
      - ``cat /proc/cmdline``
-     - matches :ref:`section-grub`
+     - matches :ref:`section-grub`, plus the ``crashkernel=`` that
+       ``kdump-tools`` adds
    * - Isolated / tickless cores
      - ``cat /sys/devices/system/cpu/{isolated,nohz_full}``
      - ``0-5`` and ``1-5``
@@ -588,8 +582,8 @@ Reboot, then record the results as the as-built baseline.
      - ``lscpu | grep 'Thread(s) per core'``
      - ``1``
    * - C-states (TCC)
-     - ``cat /sys/devices/system/cpu/cpu0/cpuidle/state*/disable``
-     - deep states ``1``
+     - ``cat /sys/devices/system/cpu/cpuidle/current_driver``
+     - ``none``
    * - Clocksource
      - ``cat /sys/devices/system/clocksource/clocksource0/current_clocksource``
      - ``tsc``
@@ -635,8 +629,7 @@ running on the isolated cores; recheck ``irqaffinity`` first.
      - Check in order: (1) ``irqaffinity`` overlapping the shielded set;
        (2) ``irqbalance`` still running; (3) TCC Mode off / C-states enabled
        (look for jitter on an *idle* isolated core); (4) SMT still on;
-       (5) unpinned processes on 0-5 (:ref:`section-rt-placement`);
-       (6) cache contention, evaluate Intel CAT.
+       (5) unpinned processes on 0-5 (:ref:`section-rt-placement`).
    * - RT kernel not booting after a kernel update
      - Select the previous kernel in GRUB. Out-of-tree modules need rebuilding
        against the new ``uname -r``.
@@ -646,7 +639,7 @@ running on the isolated cores; recheck ``irqaffinity`` first.
    * - Locked out after ``netplan apply``
      - Physical console required. Always ``netplan try`` first.
    * - Group membership not taking effect
-     - Re-login, or ``newgrp dialout`` for the current shell.
+     - Re-login, or ``newgrp hispec-ops`` for the current shell.
 
 ----
 
@@ -654,8 +647,6 @@ running on the isolated cores; recheck ``irqaffinity`` first.
 =================
 
 * [ ] **RAID 1 on /data**: data drive is not yet mirrored.
-* [ ] **Intel CAT / Speed Shift**: evaluate if the latency baseline is not tight
-  enough.
 * [ ] **Patching policy**: ``unattended-upgrades`` is disabled; define a manual
   maintenance window.
 

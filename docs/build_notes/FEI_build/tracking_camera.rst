@@ -21,14 +21,15 @@ through ``camera_interface_tracking``, a compiled module built from the private
 against `camera-interface
 <https://github.com/CaltechOpticalObservatories/camera-interface>`_. Each frame
 goes to the ImageStreamIO stream ``hispec_tracking_camera`` in ``/dev/shm`` and,
-with FITS on, to ``/opt/hispec/data``. `atlas
+with FITS on, to ``/opt/hispec/data/YYYYMMDD/``. `atlas
 <https://github.com/CaltechOpticalObservatories/atlas>`_ views either.
 
 atlas is generic; what only HISPEC needs, the ``hispec_fei`` profile included,
 lives in ``hispec.viewer`` and reaches atlas as a plugin, through the
 ``atlas.tools`` and ``atlas.profiles`` entry points in hispec's
-``pyproject.toml``. When the plugin is loaded, **Tools → About HISPEC** shows
-the hispec version and the atlas plugin API version.
+``pyproject.toml``. With ``--profile hispec_fei``, which switches the tool on,
+**Tools → About HISPEC** shows the hispec version and the atlas plugin API
+version.
 
 A running ``hsfei_atcam`` holds the Archon, so nothing else can drive the
 camera beside it, ``run_camerad_script.py`` included. Stop it first with
@@ -43,8 +44,9 @@ camera beside it, ``run_camerad_script.py`` included. Stop it first with
 
    sudo /opt/hispec/app/systemd/install.sh hsfei --host-role feiserver
 
-On the first run without ``--host-role``, ``install.sh`` asks for the role and
-records it in ``/etc/hispec/host``; later runs read it from there. The
+On the first run without ``--host-role``, ``install.sh`` asks for the role when
+run from a terminal (otherwise it stops), and records it in
+``/etc/hispec/host`` once the install finishes; later runs read it from there. The
 ``feiserver`` role brings:
 
 .. list-table::
@@ -65,10 +67,12 @@ records it in ``/etc/hispec/host``; later runs read it from there. The
 ``install.sh`` clones the two repos only when they are missing; an existing
 clone is never pulled or reset, so edits in it survive every run.
 
-Then create the image directory and deploy the daemon:
+Then put the Archon's ACF at ``/etc/hispec/hispecatc.acf`` (it is in no
+repository), create the image directory and deploy the daemon:
 
 .. code-block:: bash
 
+   sudo install -o hispec -g hispec-ops -m 664 <path_to>/hispecatc.acf /etc/hispec/hispecatc.acf
    sudo install -d -o hispec -g hispec-ops -m 2775 /opt/hispec/data
    hispec deploy hsfei_atcam
 
@@ -106,7 +110,7 @@ Edit it there, then ``hispec restart hsfei_atcam``. The keys usually changed:
      - camerad's log directory
 
 Paths must stay outside ``/home`` and ``/tmp``, which the ``hispec@`` unit
-hides. To keep an edit, save it with ``hispec hotfix "what you changed"``,
+hides, and outside ``/etc`` and ``/usr``, which it makes read-only. To keep an edit, save it with ``hispec hotfix "what you changed"``,
 which commits it to a hotfix branch and opens a pull request.
 
 ----
@@ -166,7 +170,8 @@ Edits to hispec or a driver under ``/opt/hispec/app`` follow
    * - Symptom
      - Resolution
    * - ``libby show`` fails with ``Connection refused``
-     - The CLI defaults to a broker on ``localhost``. Point it at the shared one:
+     - The CLI defaults to a broker on ``localhost``. Point it at the shared one
+       (this replaces any existing ``cli_config.yaml``):
        ``mkdir -p ~/.libby && echo 'rabbitmq_url: amqp://hispec.caltech.edu' > ~/.libby/cli_config.yaml``
    * - ``run_camerad_script.py`` cannot reach the Archon
      - ``hsfei_atcam`` holds it: ``hispec stop hsfei_atcam`` first.
@@ -181,4 +186,5 @@ Edits to hispec or a driver under ``/opt/hispec/app`` follow
      - The warning says why. ``needs atlas plugin API`` means the atlas clone
        is too old: pull it as above. ``could not be imported`` means hispec's
        venv is broken: re-run ``install.sh``. No warning and no menu entry
-       means the atlas clone predates plugins altogether: pull it.
+       means atlas was started without ``--profile hispec_fei``, or the atlas
+       clone predates plugins altogether: pull it.
