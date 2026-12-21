@@ -8,7 +8,6 @@
 # XD24514 holds the PIAA deploy pair. Confirm by reading SRNO back, which
 # needs ECHO=1 on the controller.
 #
-# TODO: fill in ip_address/tcp_port.
 # TODO: confirm the axis-to-keyword mapping below; letters and travel come
 # from the controller's settings file, the foc/hori/vert names do not.
 
@@ -16,8 +15,7 @@ peer_id: yjfam
 group_id: hsfei
 
 hardware:
-  ip_address:
-  tcp_port:
+  com_port: /dev/ttyBlueFAM
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24508_20250902.txt
 
 stages:

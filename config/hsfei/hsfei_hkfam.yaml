@@ -11,8 +11,7 @@ peer_id: hkfam
 group_id: hsfei
 
 hardware:
-  ip_address: 192.168.29.100
-  tcp_port: 10015
+  com_port: /dev/ttyRedFAM
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24494_20261217.txt
 
 stages:
