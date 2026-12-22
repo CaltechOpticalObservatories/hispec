@@ -2,19 +2,21 @@
 
 Exposes:
 - TrunkInterfaceBox: the FIB trunk interface box
-- FibBoard: queries shared by every board profile
+- FibBoard: commands shared by every board profile
 - FibPcbClient: the request/response transport for one board
 """
 
-from .board import (BoardOptions, BoardStatus, BoardTime, FibBoard, LastCommand, MemsSwitch,
-                    Temperatures)
-from .tib import LaserSummary, PhotodiodeSettings, TrunkInterfaceBox
-from .transport import (FibCommandError, FibError, FibPcbClient, FibRefusedError,
-                        FibTimeoutError)
+from .board import FibBoard
+from .replies import (Attenuation, BankPower, BankStatus, BoardOptions, BoardStatus, BoardTime,
+                      Channel, LaserEmission, LaserState, MemsSwitch, OutputStatus,
+                      PhotodiodeSettings, PhotodiodeStatus, PowerMode, SwitchState, Temperatures)
+from .tib import TrunkInterfaceBox
+from .transport import FibCommandError, FibError, FibPcbClient, FibTimeoutError
 
 __all__ = [
-    "TrunkInterfaceBox", "LaserSummary", "PhotodiodeSettings",
-    "FibBoard", "BoardOptions", "BoardStatus", "BoardTime", "LastCommand", "MemsSwitch",
-    "Temperatures",
-    "FibPcbClient", "FibError", "FibCommandError", "FibRefusedError", "FibTimeoutError",
+    "TrunkInterfaceBox", "FibBoard",
+    "Attenuation", "BankPower", "BankStatus", "BoardOptions", "BoardStatus", "BoardTime",
+    "Channel", "LaserEmission", "LaserState", "MemsSwitch", "OutputStatus",
+    "PhotodiodeSettings", "PhotodiodeStatus", "PowerMode", "SwitchState", "Temperatures",
+    "FibPcbClient", "FibError", "FibCommandError", "FibTimeoutError",
 ]

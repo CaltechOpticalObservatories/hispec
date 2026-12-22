@@ -1,104 +1,27 @@
-"""Queries common to every FIB PCB board profile."""
+"""Commands common to every FIB PCB board profile."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import ClassVar, Final
 
 import paho.mqtt.client as mqtt
 from hardware_device_base import HardwareDeviceBase
 
-from .transport import (DEFAULT_PORT, EventCallback, FibError, FibPcbClient, PendingQuery,
-                        Reply)
+from .replies import (NO_SOURCE, BoardOptions, BoardStatus, BoardTime, MemsSwitch, SwitchState,
+                      Temperatures)
+from .transport import (DEFAULT_PORT, EventCallback, FibError, FibPcbClient, Payload,
+                        PendingQuery, Reply)
 
 DEFAULT_TIMEOUT_S: Final = 5.0
-NO_SOURCE: Final = "no source"
-
-
-@dataclass(frozen=True)
-class LastCommand:
-    """Most recent effect-capable command the board accepted."""
-
-    name: str
-    source: str
-    time_ms: int
-
-
-@dataclass(frozen=True)
-class BoardStatus:  # pylint: disable=too-many-instance-attributes
-    """Cached board state reported by the ``status`` query."""
-
-    firmware: str
-    boots: int
-    board: str
-    board_ok: bool
-    mems_switches: int
-    relay_errors: int
-    ambient_c: float | None
-    photodiode_on_s: int
-    laser_bank_on_s: int
-    last_command: LastCommand | None
-
-    @classmethod
-    def from_reply(cls, reply: Reply) -> BoardStatus:
-        """Build from a ``status`` reply."""
-        last = reply.get("lastcmd")
-        return cls(
-            firmware=reply["fw"],
-            boots=reply["boots"],
-            board=reply["board"],
-            board_ok=reply["board_ok"],
-            mems_switches=reply["mems_switches"],
-            relay_errors=reply["relay_err"],
-            ambient_c=reply["amb_c"],
-            photodiode_on_s=reply["pd_on_s"],
-            laser_bank_on_s=reply["laserbank_on_s"],
-            last_command=LastCommand(last["name"], last["src"], last["t_ms"]) if last else None,
-        )
-
-
-@dataclass(frozen=True)
-class BoardTime:
-    """Board clock as reported by the ``time`` query."""
-
-    utc_ms: int
-    uptime_s: int
-
-
-@dataclass(frozen=True)
-class BoardOptions:
-    """Static names for the board's profile, from ``help/options``."""
-
-    board: str
-    lasers: tuple[str, ...]
-    route_inputs: tuple[str, ...]
-    route_outputs: tuple[str, ...]
-    routes: tuple[tuple[str, str], ...]
-
-
-@dataclass(frozen=True)
-class MemsSwitch:
-    """Requested state of one MEMS switch."""
-
-    state: str
-    duty_cycle: float | None = None
-
-
-@dataclass(frozen=True)
-class Temperatures:
-    """Board temperatures from the ``temps`` query; laser entries are TIB only."""
-
-    ambient_c: float | None
-    laser_bank_c: float | None
-    lasers: Mapping[str, float | None]
 
 
 class FibBoard(HardwareDeviceBase):
     """One FIB PCB, reached through the MQTT broker by its device name.
 
     Subclasses set ``BOARD`` to the firmware profile name; ``connect`` fails if
-    the board at that device name reports a different profile.
+    the board at that device name reports a different profile. Query methods
+    have no side effects; ``set_`` and ``toggle_`` methods change hardware state.
     """
 
     BOARD: ClassVar[str]
@@ -123,7 +46,7 @@ class FibBoard(HardwareDeviceBase):
         transport.open()
         self._transport = transport
         try:
-            board = self.board_status().board
+            board = self.options().board
         except FibError:
             self.disconnect()
             raise
@@ -144,59 +67,73 @@ class FibBoard(HardwareDeviceBase):
         """Return True while connected and the broker link is up."""
         return self.connected and self._transport is not None and self._transport.is_open
 
-    def query(self, key: str, options: Mapping[str, bool] | None = None) -> Reply:
-        """Return the board's reply to one allowlisted query."""
+    def request(self, key: str, payload: Payload | None = None) -> Reply:
+        """Return the board's reply to one command; without a payload most commands are queries."""
         with self.lock:
-            self._send_command(key, options)
+            self._send_command(key, payload)
             return self._read_reply()
-
-    def board_status(self) -> BoardStatus:
-        """Return the board's cached status."""
-        return BoardStatus.from_reply(self.query("status"))
-
-    def time(self) -> BoardTime:
-        """Return the board clock."""
-        reply = self.query("time")
-        return BoardTime(reply["utc"], reply["uptime_s"])
 
     def options(self) -> BoardOptions:
         """Return the laser, route input and route output names for this profile."""
-        reply = self.query("help/options")
-        return BoardOptions(
-            board=reply["board"],
-            lasers=tuple(reply["lasers"]),
-            route_inputs=tuple(reply["route_inputs"]),
-            route_outputs=tuple(reply["route_outputs"]),
-            routes=tuple((source, output) for source, output in reply["routes"]),
-        )
+        return BoardOptions.from_reply(self.request("help/options"))
 
-    def mems(self) -> dict[str, MemsSwitch]:
-        """Return every MEMS switch's requested state, keyed by switch name."""
-        return {name: MemsSwitch(entry["state"], entry.get("duty_cycle"))
-                for name, entry in self.query("mems").items()}
+    def board_status(self) -> BoardStatus:
+        """Return the board's cached operating state."""
+        return BoardStatus.from_reply(self.request("status"))
 
-    def active_routes(self) -> dict[str, tuple[str, ...]]:
-        """Return the inputs currently routed to each output; empty when none."""
-        routes = self.query("mems/route")["active_routes"]
-        return {output: tuple(source for source in sources if source != NO_SOURCE)
-                for output, sources in routes.items()}
+    def time(self) -> BoardTime:
+        """Return the board clock."""
+        reply = self.request("time")
+        return BoardTime(reply["utc"], reply["uptime_s"])
 
     def temps(self) -> Temperatures:
-        """Return ambient and, on the TIB, laser bank temperatures."""
-        reply = self.query("temps")
+        """Return fresh ambient and, on the TIB, laser bank temperatures."""
+        reply = self.request("temps")
         return Temperatures(reply["ambient_c"], reply.get("laserbank_c"),
                             reply.get("lasers", {}))
 
+    def mems(self) -> dict[str, MemsSwitch]:
+        """Return every MEMS switch's requested state, keyed by switch name."""
+        return {name: MemsSwitch.from_reply(entry)
+                for name, entry in self.request("mems").items()}
+
+    def mems_switch(self, name: str) -> MemsSwitch:
+        """Return one MEMS switch's state and toggle timing."""
+        return MemsSwitch.from_reply(self.request(f"mems/{name}"))
+
+    def set_mems_switch(self, name: str, state: SwitchState) -> MemsSwitch:
+        """Hold one MEMS switch in state A or B."""
+        payload = {"state": SwitchState(state).value}
+        return MemsSwitch.from_reply(self.request(f"mems/{name}", payload))
+
+    def toggle_mems_switch(self, name: str, duty_cycle: float, off_in_s: int) -> MemsSwitch:
+        """Alternate one MEMS switch, in state A for ``duty_cycle`` of each cycle.
+
+        After ``off_in_s`` the switch holds whichever state it last reached.
+        """
+        payload = {"state": SwitchState.A.value, "duty_cycle": duty_cycle, "off_in_s": off_in_s}
+        return MemsSwitch.from_reply(self.request(f"mems/{name}", payload))
+
+    def active_routes(self) -> dict[str, tuple[str, ...]]:
+        """Return the inputs currently routed to each output; empty when none."""
+        routes = self.request("mems/route")["active_routes"]
+        return {output: tuple(source for source in sources if source != NO_SOURCE)
+                for output, sources in routes.items()}
+
+    def set_route(self, source: str, output: str) -> None:
+        """Route one named input to an output, switching every MEMS switch on the path."""
+        self.request("mems/route", {"input": source, "output": output})
+
     def _send_command(self, key: str,  # pylint: disable=arguments-differ
-                      options: Mapping[str, bool] | None = None) -> bool:
+                      payload: Payload | None = None) -> bool:
         if self._transport is None:
             raise FibError("not connected")
-        self._pending = self._transport.send(key, options)
+        self._pending = self._transport.send(key, payload)
         return True
 
     def _read_reply(self) -> Reply:
         if self._transport is None or self._pending is None:
-            raise FibError("no query in flight")
+            raise FibError("no request in flight")
         pending, self._pending = self._pending, None
         return self._transport.result(pending, self.timeout_s)
 

@@ -88,7 +88,7 @@ switch.
 
 | Instance | Mechanism |
 |---|---|
-| `hsfibers_trunkfiberbox` | trunk interface box: MEMS switches, routes, lasers, attenuators, photodiodes, all read only |
+| `hsfibers_trunkfiberbox` | trunk interface box: MEMS switches, routes, lasers, laser bank, attenuators, photodiodes, all read only |
 | `hsfibers_fiberswitchred`, `hsfibers_fiberswitchblue` | fiber switcher per channel: connects input groups, cleans, air purge; per-port connection policy, inspect and clean, reference images, alerts |
 | `hsfibers_fiberswitchredcam`, `hsfibers_fiberswitchbluecam` | fiber inspection camera per channel: refocus, detector settings, capture, inspect |
 

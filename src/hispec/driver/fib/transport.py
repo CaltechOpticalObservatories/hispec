@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import uuid
 from collections.abc import Callable, Mapping
@@ -20,25 +19,13 @@ DEFAULT_PORT: Final = 1883
 CONNECT_TIMEOUT_S: Final = 5.0
 KEEPALIVE_S: Final = 30
 
-# Allow only payload-free queries, so no request can drive a laser or change hardware state
-QUERY_KEYS: Final = frozenset({
-    "help", "help/options", "status", "time", "ip", "mqtt", "serialguard",
-    "mems", "mems/route", "temps", "mems/split/yj", "mems/split/hk",
-    "pd/settings/yj", "pd/settings/hk",
-})
-MEMS_SWITCH_KEY: Final = re.compile(r"mems/(yj|hk)_[a-z0-9_]+")
-STATUS_OPTIONS: Final = frozenset({"ip", "lasers", "attens"})
-
 Reply = dict[str, Any]
+Payload = Mapping[str, Any]
 EventCallback = Callable[[Reply], None]
 
 
 class FibError(RuntimeError):
     """Failure talking to a FIB PCB."""
-
-
-class FibRefusedError(FibError):
-    """Request outside the query allowlist, refused before publishing."""
 
 
 class FibTimeoutError(FibError):
@@ -56,27 +43,11 @@ class FibCommandError(FibError):
 
 @dataclass(frozen=True)
 class PendingQuery:
-    """A published query waiting for its correlated reply."""
+    """A published request waiting for its correlated reply."""
 
     key: str
     correlation: bytes
     future: Future[Reply] = field(default_factory=Future)
-
-
-def query_payload(key: str, options: Mapping[str, bool] | None = None) -> bytes | None:
-    """Return the payload for an allowlisted query, refusing anything else."""
-    if key not in QUERY_KEYS and not MEMS_SWITCH_KEY.fullmatch(key):
-        raise FibRefusedError(f"{key!r} is not an allowed query")
-    if not options:
-        return None
-    valid_options = (
-        key == "status"
-        and set(options) <= STATUS_OPTIONS
-        and all(isinstance(value, bool) for value in options.values())
-    )
-    if not valid_options:
-        raise FibRefusedError(f"options {dict(options)} are not allowed on {key!r}")
-    return json.dumps(dict(options)).encode()
 
 
 def _new_paho_client() -> mqtt.Client:
@@ -87,7 +58,7 @@ def _new_paho_client() -> mqtt.Client:
 
 
 class FibPcbClient:  # pylint: disable=too-many-instance-attributes
-    """Send queries to one FIB PCB and match each reply by its correlation data."""
+    """Send requests to one FIB PCB and match each reply by its correlation data."""
 
     def __init__(self, device: str, broker: str, port: int = DEFAULT_PORT,
                  client_factory: Callable[[], mqtt.Client] | None = None,
@@ -114,7 +85,10 @@ class FibPcbClient:  # pylint: disable=too-many-instance-attributes
 
     def open(self, timeout_s: float = CONNECT_TIMEOUT_S) -> None:
         """Connect to the broker and subscribe to this board's replies and events."""
-        self._client.connect(self.broker, self.port, keepalive=KEEPALIVE_S)
+        try:
+            self._client.connect(self.broker, self.port, keepalive=KEEPALIVE_S)
+        except OSError as error:
+            raise FibError(f"cannot reach {self.broker}:{self.port}: {error}") from error
         self._client.loop_start()
         if not self._connected.wait(timeout_s):
             self.close()
@@ -122,15 +96,14 @@ class FibPcbClient:  # pylint: disable=too-many-instance-attributes
                            f"within {timeout_s} s")
 
     def close(self) -> None:
-        """Disconnect from the broker and fail any query still waiting."""
+        """Disconnect from the broker and fail any request still waiting."""
         self._client.disconnect()
         self._client.loop_stop()
         self._connected.clear()
         self._fail_pending(FibError("MQTT connection closed"))
 
-    def send(self, key: str, options: Mapping[str, bool] | None = None) -> PendingQuery:
-        """Publish one allowlisted query and return a handle for its reply."""
-        payload = query_payload(key, options)
+    def send(self, key: str, payload: Payload | None = None) -> PendingQuery:
+        """Publish one request, a query when payload is empty, and return its reply handle."""
         if not self.is_open:
             raise FibError(f"not connected to {self.broker}:{self.port}")
         pending = PendingQuery(key, uuid.uuid4().bytes)
@@ -139,7 +112,8 @@ class FibPcbClient:  # pylint: disable=too-many-instance-attributes
         properties = Properties(PacketTypes.PUBLISH)
         properties.ResponseTopic = f"cmd/{self.device}/resp/{key}"
         properties.CorrelationData = pending.correlation
-        info = self._client.publish(f"cmd/{self.device}/req/{key}", payload,
+        body = json.dumps(dict(payload)).encode() if payload else None
+        info = self._client.publish(f"cmd/{self.device}/req/{key}", body,
                                     qos=0, retain=False, properties=properties)
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
             self._discard(pending)
@@ -147,7 +121,7 @@ class FibPcbClient:  # pylint: disable=too-many-instance-attributes
         return pending
 
     def result(self, pending: PendingQuery, timeout_s: float) -> Reply:
-        """Wait for the reply to a sent query."""
+        """Wait for the reply to a sent request."""
         try:
             return pending.future.result(timeout_s)
         except TimeoutError as error:
