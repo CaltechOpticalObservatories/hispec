@@ -197,5 +197,5 @@ Values later steps depend on:
    * - Management NIC
      - Onboard Ethernet carrying ``192.168.29.0/24``
    * - Archon fiber NIC
-     - ConnectX-6 Lx in the i-Module, ``enp202s0f0np0``, port labelled
+     - ConnectX-6 Lx in the i-Module, ``enp2s0f1np1``, port labelled
        **archon**

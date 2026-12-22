@@ -37,14 +37,19 @@ Core Build and Runtime
        tmux \
        rsync \
        libffi-dev libssl-dev zlib1g-dev libbz2-dev liblzma-dev \
-       libreadline-dev libsqlite3-dev libncursesw5-dev \
+       libreadline-dev libsqlite3-dev libncurses-dev \
        libxml2-dev libxmlsec1-dev xz-utils llvm \
        python3-pip python3-dev python3-venv \
        libboost-all-dev \
        libcfitsio-dev libccfits-dev \
        libopencv-dev \
-       libzmq3-dev libzmqpp-dev \
+       libzmq3-dev \
        nlohmann-json3-dev
+
+``libzmqpp-dev`` is not packaged for 26.04, and camera-interface looks for
+``libzmqpp`` in ``/usr/local/lib``. On hispecfei it was built from source
+(`zeromq/zmqpp <https://github.com/zeromq/zmqpp>`_) and installed into
+``/usr/local``.
 
 Headless GUI Export
 -------------------
@@ -83,79 +88,14 @@ Prefer running Qt GUIs on an operator workstation.
 
 ----
 
-.. _section-python:
-
-2. Python Environment
-=====================
-
-HISPEC Software
----------------
-
-Install the HISPEC software as described in :doc:`../../install`:
-
-.. code-block:: bash
-
-   sudo /opt/hispec/app/systemd/install.sh hsfei --host-role feiserver
-
-The ``feiserver`` role brings the tracking camera module, ImageStreamIO, atlas
-and the analysis script extras; :doc:`tracking_camera` covers them.
-
-``feiserver`` also runs the fast steering mirror daemon, which uses the PI
-library from :ref:`section-drivers`:
-
-.. code-block:: bash
-
-   hispec deploy hsfei_fsm
-
-.. warning::
-   ``PyQt5`` comes from ``apt``, not the venv.
-
-Headless Matplotlib
--------------------
-
-Force the non-interactive backend so scripts never block on ``$DISPLAY``:
-
-.. code-block:: bash
-
-   sudo tee /etc/profile.d/mpl-headless.sh > /dev/null <<'EOF'
-   export MPLBACKEND=Agg
-   EOF
-
-Override when tunnelling a GUI: ``MPLBACKEND=Qt5Agg python plot.py``.
-
-----
-
-.. _section-remote-gui:
-
-3. Remote GUI and Plot Access
-=============================
-
-Preferred: write plots, FITS previews and diagnostics to disk and pull them:
-
-.. code-block:: bash
-
-   rsync -avz hsfei@hispecfei:/data/plots/ ./plots/
-   scp hsfei@hispecfei:/data/frames/latest.fits .
-
-Occasional GUI applications:
-
-.. code-block:: bash
-
-   ssh -X hsfei@hispecfei
-
-For persistent graphical sessions, use TigerVNC over an SSH tunnel.
-
-.. warning::
-   Never expose VNC ports to the network. Use ``-localhost yes`` and SSH port
-   forwarding only, and keep the VNC server off cores 0-5
-   (:ref:`section-rt-placement`).
-
-----
-
 .. _section-drivers:
 
-4. Hardware Drivers and Libraries
-=================================
+2. Vendor Drivers
+=================
+
+Install these before the HISPEC software: on ``feiserver``, ``install.sh``
+refuses to run until both the PI library and LibFT4222 are installed. Both
+come from vendor downloads that only a browser can fetch.
 
 Physik Instrumente (PI) Driver
 ------------------------------
@@ -232,6 +172,87 @@ server to instrument hardware.
    ``cc -static get-version.c -lft4222 -ldl -lpthread -lrt -lstdc++ -o ft4222-version-static``.
    Ignore old advice to install ``binutils-2.26``; it does not exist on 26.04.
 
+----
+
+.. _section-python:
+
+3. Python Environment
+=====================
+
+HISPEC Software
+---------------
+
+Install the HISPEC software as described in :doc:`../../install`:
+
+.. code-block:: bash
+
+   sudo /opt/hispec/app/systemd/install.sh hsfei --host-role feiserver
+
+The ``feiserver`` role brings the tracking camera module, ImageStreamIO, atlas
+and the analysis script extras; :doc:`tracking_camera` covers them. It also
+installs coreward, which places the camera threads on the shielded cores; check
+its prerequisites (``tuned`` off, minimum versions) in "First install" in
+:doc:`/operations/coreward`.
+
+``feiserver`` also runs the fast steering mirror daemon, which uses the PI
+library from :ref:`section-drivers`. Log out and back in first, so ``hsfei``'s
+new ``hispec-ops`` membership applies, then:
+
+.. code-block:: bash
+
+   hispec deploy hsfei_fsm
+
+.. warning::
+   ``PyQt5`` comes from ``apt``, not the venv.
+
+Headless Matplotlib
+-------------------
+
+Force the non-interactive backend so scripts never block on ``$DISPLAY``:
+
+.. code-block:: bash
+
+   sudo tee /etc/profile.d/mpl-headless.sh > /dev/null <<'EOF'
+   export MPLBACKEND=Agg
+   EOF
+
+Override when tunnelling a GUI: ``MPLBACKEND=Qt5Agg python plot.py``.
+
+----
+
+.. _section-remote-gui:
+
+4. Remote GUI and Plot Access
+=============================
+
+Preferred: write plots, FITS previews and diagnostics to disk and pull them:
+
+.. code-block:: bash
+
+   rsync -avz hsfei@hispecfei:/opt/hispec/data/YYYYMMDD/ ./frames/
+   scp hsfei@hispecfei:/opt/hispec/data/YYYYMMDD/<frame>.fits .
+
+Occasional GUI applications:
+
+.. code-block:: bash
+
+   ssh -X hsfei@hispecfei
+
+For persistent graphical sessions, use TigerVNC over an SSH tunnel.
+
+.. warning::
+   Never expose VNC ports to the network. Use ``-localhost yes`` and SSH port
+   forwarding only, and keep the VNC server off cores 0-5
+   (:ref:`section-rt-placement`).
+
+----
+
+5. Hardware Interfaces
+======================
+
+``install.sh`` sets these up on ``feiserver`` from the vendor libraries in
+:ref:`section-drivers`.
+
 .. _section-ft4222-udev:
 
 FT4222 udev Rules
@@ -247,7 +268,9 @@ account and the operators can open it:
 
 The names are settings, not requirements. To give the board to another group or
 account, change ``FT4222_GROUP`` and ``FT4222_OWNER`` at the top of
-``systemd/install.sh`` and re-run it. For example, ``FT4222_GROUP=dialout`` with
+``systemd/install.sh`` and re-run it. That edits a tracked file in
+``/opt/hispec/app``, so keep it with ``hispec hotfix`` or the next update
+refuses to run and the edit is lost. For example, ``FT4222_GROUP=dialout`` with
 ``FT4222_OWNER=hsfei`` writes:
 
 .. code-block:: text
@@ -261,8 +284,8 @@ Verify with the board plugged in:
 
 .. code-block:: bash
 
-   lsusb | grep 0403:601c                  # board detected
-   ls -l /dev/bus/usb/*/* | grep -i 0403   # root hispec-ops 0660
+   lsusb -d 0403:601c                      # board detected: Bus BBB Device DDD
+   ls -l /dev/bus/usb/BBB/DDD              # crw-rw---- root hispec-ops
 
 E-727 C++ Interface
 -------------------
@@ -270,8 +293,8 @@ E-727 C++ Interface
 ``install.sh`` also builds the ``pi`` driver's C++ interface to the E-727 from
 ``src/hispec/driver/pi/cpp`` and installs it into ``/usr/local``: the headers in
 ``include/e727``, the ``e727_spi_check`` diagnostic, and the ``pi_cpp`` CMake
-package. It refuses to run until the PI and LibFT4222 libraries above are
-installed. Link against it with:
+package. It builds against the PI and LibFT4222 libraries from
+:ref:`section-drivers`. Link against it with:
 
 .. code-block:: cmake
 
@@ -288,15 +311,17 @@ The camera software comes with the ``feiserver`` role; see
 
 .. _section-rt-placement:
 
-5. Real-Time Process Placement
+6. Real-Time Process Placement
 ==============================
 
 Cores 0-5 are isolated at boot (:ref:`section-grub`). Core 0 is the kernel's
-own core (timer tick, RCU), and the real-time instrument threads run on 1-5.
-coreward places them: it pins each named thread to its core at its real-time
-priority every time it starts, as set in ``config/coreward/feiserver.toml``; see
-:doc:`/operations/coreward`. RT privileges are set up in
-:ref:`section-rt-privileges`.
+own core (timer tick, RCU), and 1-5 are for the real-time instrument threads.
+coreward places them: in ``tracking`` it pins each named thread to its core at
+its real-time priority every time it starts, as set in
+``config/coreward/feiserver.toml``. Today that is ``camerad:acq`` on core 2 and
+``camerad:proc`` on core 3, both at FIFO 70; see "Cores and modes on
+feiserver" in :doc:`/operations/coreward`. RT privileges for hand-run tests are
+set up in :ref:`section-rt-privileges`.
 
 To place a program by hand for a test, switch coreward to ``released`` first,
 or it puts its own placements back within seconds:
@@ -308,19 +333,15 @@ or it puts its own placements back within seconds:
    coreward mode tracking        # when done
 
 Must never run on cores 0-5: VNC / Xvnc / Openbox, SSH sessions and shells,
-``rsync`` / ``scp``, monitoring tools, and compilation.
-
-Keep login shells off the shielded cores by adding to ``~/.bashrc``:
-
-.. code-block:: bash
-
-   taskset -cp 6-13 $$ > /dev/null 2>&1
+``rsync`` / ``scp``, monitoring tools, and compilation. Nothing extra is needed
+for login shells: ``sshd`` inherits ``CPUAffinity=6-13``
+(:ref:`section-grub`), so every SSH session already starts on 6-13.
 
 ----
 
 .. _section-sw-verify:
 
-6. Final Reboot and Verification
+7. Final Reboot and Verification
 ================================
 
 .. code-block:: bash
@@ -336,26 +357,36 @@ Keep login shells off the shielded cores by adding to ``~/.bashrc``:
      - Expected
    * - HISPEC
      - ``hispec doctor``
-     - ``No problems found.``
+     - ``No problems found.``, after a ``warn`` for each clone in
+       ``/opt/hispec/extra``, which is expected
+   * - Groups
+     - ``id hsfei``
+     - includes ``hispec-ops``
+   * - coreward
+     - ``coreward mode``, then ``coreward verify``
+     - ``tracking``, exit 0; more in "What good looks like on feiserver" in
+       :doc:`/operations/coreward`
    * - FT4222
      - ``./ft4222-version``
      - ``Chip version: 42220400``
    * - udev perms
-     - ``ls -l /dev/bus/usb/*/* | grep 0403``
-     - ``hsfei dialout 0660``
+     - ``lsusb -d 0403:601c``, then ``ls -l /dev/bus/usb/BBB/DDD``
+     - ``crw-rw---- root hispec-ops``
    * - X11 forward
      - ``ssh -X hsfei@hispecfei xeyes``
      - window appears
-   * - VNC pinning
+   * - VNC pinning (once VNC is set up)
      - ``taskset -cp $(pgrep Xvnc)``
      - **not** 0-5
 
-Re-run the latency baseline (:ref:`section-verify`) with the instrument
-software running.
+Do not re-run the latency baseline (:ref:`section-verify`) on 1-5 with the
+camera running: in ``tracking``, ``cyclictest`` at FIFO 80 would preempt the
+camera threads on cores 2 and 3. Use coreward's checks above instead, or switch
+to ``released`` first as :doc:`/operations/coreward` describes.
 
 ----
 
-7. Troubleshooting
+8. Troubleshooting
 ==================
 
 .. list-table::
@@ -392,7 +423,7 @@ software running.
 
 ----
 
-8. Pending Tasks
+9. Pending Tasks
 ================
 
 * [ ] **VNC setup**: document the pinned TigerVNC unit and ``xstartup``.
@@ -401,8 +432,8 @@ software running.
 
 ----
 
-9. References
-=============
+10. References
+==============
 
 * ``archongui.rst``: Archon GUI and controller configuration
 * `camera-interface <https://github.com/CaltechOpticalObservatories/camera-interface>`_
