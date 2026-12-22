@@ -10,6 +10,10 @@ hardware:
   device: hsfib-tib
   broker: hispec.caltech.edu
   port: 1883
+  # Every set is refused while false; the laser stop triggers always work
+  allow_writes: false
+  # Seconds a laser set runs before the board turns the laser off
+  laser_off_in_s: 60
 
 logging:
   level: INFO

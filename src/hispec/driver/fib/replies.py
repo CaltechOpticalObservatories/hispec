@@ -222,6 +222,7 @@ class LaserState:  # pylint: disable=too-many-instance-attributes
     emit_on_s: int | None
     temp_c: float | None
     current_ma: float
+    value: float
     power_mw: float
     off_in_s: int | None
     overcurrent: bool
@@ -239,6 +240,7 @@ class LaserState:  # pylint: disable=too-many-instance-attributes
             emit_on_s=reply["emit_on_s"],
             temp_c=reply["temp_c"],
             current_ma=reply["i_mA"],
+            value=reply["value"],
             power_mw=reply["power_mw"],
             off_in_s=reply["off_in_s"],
             overcurrent=reply["oc_fault"],

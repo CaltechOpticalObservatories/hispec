@@ -15,8 +15,11 @@ the first successful connect. Until then the daemon retries the connection
 every `hardware.reconnect_s`, so a board or broker that is offline at startup
 gains them once it answers.
 
-The daemon only sends queries, none of which powers a detector or changes
-hardware state.
+Switch, route, feed, photodiode, laser bank, laser and attenuator keywords
+are settable, but every set is refused unless `hardware.allow_writes` is true.
+A laser set runs it for `hardware.laser_off_in_s`, after which the board turns
+it off. The `laser_<laser>_stop` and `laserstop` triggers always work. Reads
+use only queries, none of which powers a detector or changes hardware state.
 """
 
 import argparse
@@ -25,12 +28,21 @@ import threading
 import time
 
 from hispec import HispecDaemon
-from hispec.driver.fib import Channel, FibError, TrunkInterfaceBox
+from hispec.driver.fib import Channel, FibError, PowerMode, SwitchState, TrunkInterfaceBox
 from hispec.driver.fib.transport import DEFAULT_PORT
 
 # Long enough that a sweep of every keyword shares one query per kind
 DEFAULT_POLL_TTL_S = 1.0
 DEFAULT_RECONNECT_S = 30.0
+DEFAULT_LASER_OFF_IN_S = 60
+
+# Longest a MEMS switch may toggle, and the step fore/aft feeds are quantized to
+MAX_TOGGLE_S = 14400
+FEED_STEP = 0.02
+
+POWER_MODES = tuple(mode.value for mode in PowerMode)
+SWITCH_STATES = tuple(state.value for state in SwitchState)
+MONITORED_FIBERS = ("MM", "SM")
 
 # Keyword suffix to firmware channel
 CHANNELS = {"b": Channel.YJ, "r": Channel.HK}
@@ -55,6 +67,8 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         self.port = DEFAULT_PORT
         self.poll_ttl_s = DEFAULT_POLL_TTL_S
         self.reconnect_s = DEFAULT_RECONNECT_S
+        self.allow_writes = False
+        self.laser_off_in_s = DEFAULT_LASER_OFF_IN_S
         self.tib = TrunkInterfaceBox(log=True)
         self.daemon_description = "FIB Trunk Interface Box Daemon"
 
@@ -72,6 +86,11 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         self.port = int(self.get_config("hardware.port", DEFAULT_PORT))
         self.poll_ttl_s = float(self.get_config("polling.ttl_s", DEFAULT_POLL_TTL_S))
         self.reconnect_s = float(self.get_config("hardware.reconnect_s", DEFAULT_RECONNECT_S))
+        self.allow_writes = bool(self.get_config("hardware.allow_writes", False))
+        self.laser_off_in_s = int(self.get_config("hardware.laser_off_in_s",
+                                                  DEFAULT_LASER_OFF_IN_S))
+        if self.laser_off_in_s <= 0:
+            raise ValueError("hardware.laser_off_in_s must be positive")
 
         self.logger.info("Starting %s daemon for %s via %s:%s",
                          self.peer_id, self.device, self.broker, self.port)
@@ -79,6 +98,9 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         self._register_board_status_keywords()
         for suffix, channel in CHANNELS.items():
             self._register_channel_keywords(suffix, channel)
+        self.keyword_registry.bool("allow_writes",
+                                   getter=lambda: self.allow_writes,
+                                   description="Sets reach the TIB; from hardware.allow_writes.")
         self.keyword_registry.trigger("shutdown",
                                       action=self._shutdown,
                                       description="Shutdown the daemon now.")
@@ -142,7 +164,10 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
                                    "null while every TEC is active or the bank is off.")
         registry.string("laserbank",
                         getter=lambda: self._bank_power().mode,
-                        description="Laser bank power mode: auto, override_on or override_off.")
+                        setter=lambda mode: self._write(self.tib.set_bank_power, PowerMode(mode)),
+                        choices=POWER_MODES,
+                        description="Laser bank power mode: auto, override_on or override_off; "
+                                    "override_off stops every laser.")
         registry.bool("laserbank_powered",
                       getter=lambda: self._bank_power().powered,
                       description="Laser bank is powered.")
@@ -153,8 +178,11 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         name = channel.upper()
         registry.string(f"photodiode_{suffix}",
                         getter=lambda: self._photodiode_settings(channel).power,
+                        setter=lambda power: self._write(self.tib.set_photodiode_power,
+                                                         channel, PowerMode(power)),
+                        choices=POWER_MODES,
                         description=f"{name} photodiode relay intent: "
-                                    "auto, override_on or override_off.")
+                                    "auto, override_on or override_off; not persisted.")
         registry.bool(f"photodiode_{suffix}_powered",
                       getter=lambda: self._photodiode_settings(channel).powered,
                       description=f"{name} photodiode relay is on.")
@@ -165,21 +193,31 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
                                    "it is off or no measurement names the source.")
         registry.float(f"foreaft_feed{suffix}_fore",
                        getter=lambda: self._fore_fraction(channel),
+                       setter=lambda fore: self._write(self._set_fore_fraction, channel, fore),
+                       validator=_fraction_error,
                        nullable=True,
-                       description=f"Fraction of {name} 1430 laser light fed "
-                                   "forward through the FEI.")
+                       description=f"Fraction of {name} 1430 laser light fed forward "
+                                   "through the FEI, in steps of 0.02.")
         registry.float(f"foreaft_feed{suffix}_aft",
                        getter=lambda: self._aft_fraction(channel),
+                       setter=lambda aft: self._write(self._set_fore_fraction,
+                                                      channel, 1.0 - aft),
+                       validator=_fraction_error,
                        nullable=True,
-                       description=f"Fraction of {name} 1430 laser light fed "
-                                   "back through the retro fibers.")
+                       description=f"Fraction of {name} 1430 laser light fed back "
+                                   "through the retro fibers, in steps of 0.02.")
         registry.bool(f"retrofeed{suffix}",
                       getter=lambda: self._retrofeed(channel),
+                      setter=lambda feed: self._write(self._set_fore_fraction,
+                                                      channel, 0.0 if feed else 1.0),
                       nullable=True,
-                      description=f"{name} retro fibers are fed for part "
-                                  "or all of the time.")
+                      description=f"{name} retro fibers are fed for part or all of the "
+                                  "time; set true to feed them all the time.")
         registry.string(f"monitor_flux{suffix}",
                         getter=lambda: self._monitored_input(channel),
+                        setter=lambda fiber: self._write(
+                            self.tib.set_route, f"{channel}_{fiber.lower()}", f"{channel}_pd"),
+                        choices=MONITORED_FIBERS,
                         nullable=True,
                         description=f"Fiber routed to the {name} photodiode, "
                                     "MM or SM; empty when none.")
@@ -198,17 +236,26 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         for switch in self.tib.mems():
             registry.string(f"switch_{switch}",
                             getter=self._make_switch_getter(switch),
+                            setter=self._make_switch_setter(switch),
+                            choices=SWITCH_STATES,
                             nullable=True,
                             description=f"Requested state (A, B or ?) of MEMS switch {switch}.")
         options = self.tib.options()
         for output in options.route_outputs:
+            sources = tuple(source for source, routed in options.routes if routed == output)
             registry.string(f"route_{output}",
                             getter=self._make_route_getter(output),
+                            setter=self._make_route_setter(output),
+                            choices=sources or None,
                             nullable=True,
                             description=f"Comma-separated inputs routed to {output}; "
-                                        "empty when none.")
+                                        "empty when none. Set one input to route it.")
         for laser in options.lasers:
             self._register_laser_keywords(laser)
+        registry.trigger("laserstop",
+                         action=lambda: self._stop_all(options.lasers),
+                         description="Stop every laser and throughput measurement; "
+                                     "allowed with writes disabled.")
         self.register_keywords(registry.drain())
         self._board_keywords_registered = True
 
@@ -223,6 +270,16 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
                        getter=lambda: self._emission(laser).power_mw,
                        units="mW",
                        description=f"Modeled output power of laser {laser}.")
+        registry.float(f"laser_{laser}_level",
+                       getter=lambda: self._laser(laser).value,
+                       setter=lambda value: self._write(self.tib.set_laser, laser, value,
+                                                        self.laser_off_in_s),
+                       validator=_fraction_error,
+                       description=f"Laser {laser} output as a fraction of nominal; a set "
+                                   "runs it for hardware.laser_off_in_s.")
+        registry.trigger(f"laser_{laser}_stop",
+                         action=lambda: self._stop_laser(laser),
+                         description=f"Stop laser {laser}; allowed with writes disabled.")
         registry.bool(f"laser_{laser}_ready",
                       getter=lambda: self._laser(laser).ready,
                       description=f"Laser {laser} has no known blocker to starting.")
@@ -242,6 +299,9 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
                                    "null while the bank is off.")
         registry.float(f"atten_{laser}",
                        getter=lambda: self._emission(laser).attenuation.loss_db,
+                       setter=lambda loss_db: self._write(self.tib.set_attenuation_db,
+                                                          laser, loss_db),
+                       validator=lambda loss_db: None if loss_db >= 0 else "must not be negative",
                        units="dB",
                        description=f"Applied attenuation on laser {laser}.")
 
@@ -251,11 +311,71 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
             return entry.state if entry else None
         return getter
 
+    def _make_switch_setter(self, switch):
+        def setter(state):
+            self._write(self.tib.set_mems_switch, switch, SwitchState(state))
+        return setter
+
+    def _make_route_setter(self, output):
+        def setter(source):
+            self._write(self.tib.set_route, source, output)
+        return setter
+
     def _make_route_getter(self, output):
         def getter():
             sources = self._routes().get(output)
             return None if sources is None else ",".join(sources)
         return getter
+
+    def _write(self, command, *args):
+        """Send one hardware-changing command if writes are allowed, then drop cached reads."""
+        if not self.allow_writes:
+            raise PermissionError("writes are disabled; set hardware.allow_writes to enable them")
+        try:
+            command(*args)
+        finally:
+            self._invalidate()
+
+    def _invalidate(self):
+        with self._cache_lock:
+            self._cache.clear()
+
+    def _set_fore_fraction(self, channel, fore):
+        """Hold the forward/retro selector, or toggle it to feed forward ``fore`` of the time."""
+        switch = f"{channel}_forward_retro"
+        fore = round(round(fore / FEED_STEP) * FEED_STEP, 2)
+        if fore >= 1.0:
+            self.tib.set_mems_switch(switch, SwitchState(FORWARD_STATE))
+        elif fore <= 0.0:
+            self.tib.set_mems_switch(switch, SwitchState(RETRO_STATE))
+        else:
+            self.tib.toggle_mems_switch(switch, fore, MAX_TOGGLE_S)
+
+    def _stop_laser(self, laser):
+        try:
+            self.tib.stop_laser(laser)
+        finally:
+            self._invalidate()
+
+    def _stop_all(self, lasers):
+        """Stop active throughput measurements and every laser, attempting all before raising."""
+        failures = []
+        try:
+            activity = self.tib.board_status().activity
+        except FibError as e:
+            activity = ()
+            failures.append(f"status: {e}")
+        stops = [(channel, self.tib.stop_throughput) for channel in CHANNELS.values()
+                 if any(entry.startswith(f"measure_throughput {channel}") for entry in activity)]
+        stops += [(laser, self.tib.stop_laser) for laser in lasers]
+        for target, stop in stops:
+            try:
+                stop(target)
+            except FibError as e:
+                failures.append(f"{target}: {e}")
+        self._invalidate()
+        if failures:
+            raise FibError("stop failed for " + "; ".join(failures))
 
     def _status(self):
         return self._cached("status", self.tib.board_status)
@@ -360,6 +480,10 @@ class TrunkFiberBoxDaemon(HispecDaemon):  # pylint: disable=W0223
         self.logger.info("Shutting down")
         # on_stop handles teardown; a driver error here would block shutdown
         self.request_stop()
+
+
+def _fraction_error(value):
+    return None if value is None or 0.0 <= value <= 1.0 else "must be between 0 and 1"
 
 
 def main():
