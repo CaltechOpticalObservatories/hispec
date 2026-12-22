@@ -11,9 +11,8 @@ peer_id: hkfam
 group_id: hsfei
 
 hardware:
-  ip_address: 192.168.29.100
-  tcp_port: 10015
-  settings_file: hispec/driver/xeryon/config/settings_FEI_XD24494_20260831.txt
+  com_port: /dev/ttyRedFAM
+  settings_file: hispec/driver/xeryon/config/settings_FEI_XD24494_20261217.txt
 
 stages:
   - name: vert
@@ -24,6 +23,7 @@ stages:
     softmin: -5.0
     softmax: 5.0
     position_tolerance: 0.005  # mm
+    homing_direction: 0
   - name: hori
     suffix: x
     axis: B
@@ -32,6 +32,8 @@ stages:
     softmin: -25.0
     softmax: 25.0
     position_tolerance: 0.005  # mm
+    homing_direction: 1
+    homing_requires: {C: {min: -6.6}}
   - name: foc
     suffix: f
     axis: C
@@ -40,9 +42,21 @@ stages:
     softmin: -12.5
     softmax: 12.5
     position_tolerance: 0.005  # mm
+    homing_direction: 1
+    homing_requires: {A: {max: 2.0}}
 
-# One value per axis, in the order above. Left empty until the fiber
-# positions are measured; an entry here moves all three axes at once.
+# Reference order; an axis's index search is refused until the earlier ones
+# are referenced
+homing_order: [A, C, B]
+
+# Regions the fibers must never enter, in mm; null is unbounded. Every move is
+# checked along its path with the other axes where they are.
+keepout:
+  - {A: [2.0, null], C: [10.0, null]}
+  - {B: [-16.8, 6.3], C: [null, -6.6]}
+
+# Left empty until the fiber positions are measured. With keepout, a named
+# position may move only one axis.
 named_positions: {}
 
 logging:

@@ -84,6 +84,20 @@ FSM_LIBRARIES=(libpi_pi_gcs2 libft4222)
 DRIVERS_DOC=https://caltechopticalobservatories.github.io/hispec/build_notes/FEI_build/software_build.html#section-drivers
 FT4222_UDEV_RULE=/etc/udev/rules.d/99_HISPEC_spi_ftdi_4222.rules
 FT4222_UDEV_RULE_TEXT="SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0403\", ATTRS{idProduct}==\"601c\"${FT4222_OWNER:+, OWNER=\"$FT4222_OWNER\"}, GROUP=\"$FT4222_GROUP\", MODE=\"0660\""
+XERYON_ROLE=hispecserver
+XERYON_GROUP=hispec-ops
+XERYON_UDEV_RULE=/etc/udev/rules.d/99-FEI_Xeryon_USB.rules
+# One alias per Xeryon XD-M-3, keyed on its USB serial number; the configs open these
+XERYON_ALIASES=(
+    "2423430353435110F0FF ttyRedFAM"
+    "24234303534351E0A021 ttyBlueFAM"
+    "24234303534351A0D021 ttyPIAA"
+)
+XERYON_UDEV_RULE_TEXT=$(for alias in "${XERYON_ALIASES[@]}"; do
+    read -r serial name <<<"$alias"
+    printf 'SUBSYSTEM=="tty", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="ef4a", ATTRS{serial}=="%s", SYMLINK+="%s", GROUP="%s", MODE="0660"\n' \
+        "$serial" "$name" "$XERYON_GROUP"
+done)
 PI_CPP_SRC="$REPO_DIR/src/hispec/driver/pi/cpp"
 # Kept between runs, so an unchanged interface is neither rebuilt nor reinstalled
 PI_CPP_BUILD=/var/cache/hispec/pi-cpp-build
@@ -282,6 +296,17 @@ if [[ $ROLE == "$CAMERA_ROLE" ]]; then
         udevadm control --reload-rules
         udevadm trigger --subsystem-match=usb --attr-match=idVendor=0403 --attr-match=idProduct=601c
         echo "installed $FT4222_UDEV_RULE"
+    fi
+fi
+
+# The Xeryon controllers enumerate as /dev/ttyACM* in plug order, so the
+# daemons open stable aliases instead
+if [[ $ROLE == "$XERYON_ROLE" ]]; then
+    if [[ "$(cat "$XERYON_UDEV_RULE" 2>/dev/null)" != "$XERYON_UDEV_RULE_TEXT" ]]; then
+        printf '%s\n' "$XERYON_UDEV_RULE_TEXT" >"$XERYON_UDEV_RULE"
+        udevadm control --reload-rules
+        udevadm trigger --subsystem-match=tty
+        echo "installed $XERYON_UDEV_RULE"
     fi
 fi
 

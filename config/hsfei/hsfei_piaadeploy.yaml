@@ -7,8 +7,7 @@ peer_id: piaadeploy
 group_id: hsfei
 
 hardware:
-  ip_address: 192.168.29.100
-  tcp_port: 10011
+  com_port: /dev/ttyPIAA
   settings_file: hispec/driver/xeryon/config/settings_FEI_XD24514_20250902.txt
 
 stages:

@@ -9,8 +9,10 @@ Xeryon controller.
 """
 
 import argparse
+import contextlib
 import sys
 import threading
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,6 +23,9 @@ from libby.named_positions import Axis, Stage, register_named_positions
 import hispec
 from hispec import HispecDriverDaemon
 from hispec.driver.xeryon import XeryonController
+
+# Beside this script
+from xeryon_keepout import AxisState, MotionRules  # pylint: disable=import-error
 
 # Referencing drives the stage until it finds the encoder index
 HOME_TIMEOUT_S = 120.0
@@ -96,6 +101,7 @@ class _Stage:
         self._softmin = config.softmin
         self._softmax = config.softmax
         self._move_lock = threading.Lock()
+        self._commanded: Optional[float] = None
 
     @property
     def controller(self) -> XeryonController:
@@ -185,8 +191,26 @@ class _Stage:
         """Return the axis position in engineering units."""
         return self.controller.get_pos(self.letter)
 
+    def is_busy(self) -> bool:
+        """Return whether the axis is moving or has not yet settled on its last target.
+
+        The controller reports motion with a lag, so a move just sent may not
+        show as moving yet.
+        """
+        if self.is_moving():
+            return True
+        if self._commanded is None:
+            return False
+        position = self.get_position()
+        tolerance = float(self.spec["position_tolerance"])
+        if position is not None and abs(position - self._commanded) <= tolerance:
+            self._commanded = None
+            return False
+        return True
+
     def halt(self) -> None:
         """Halt motion on this axis."""
+        self._commanded = None
         try:
             self.controller.stop(self.letter)
         except Exception as e:  # pylint: disable=W0718
@@ -206,25 +230,61 @@ class _Stage:
     def _check_move(self, target: float) -> Optional[str]:
         if not self.is_referenced():
             return "axis is not referenced"
-        return self._check_soft_limits(float(target))
+        return (self._check_soft_limits(float(target))
+                or self.daemon.rules.check_move(self.letter, float(target),
+                                                self.daemon.axis_states()))
+
+    @contextlib.contextmanager
+    def _motion(self) -> Iterator[None]:
+        """Hold this axis, or the whole controller when its axes move one at a time."""
+        if not self.daemon.rules.serializes_motion:
+            with self._move_lock:
+                if self.is_moving():
+                    raise RuntimeError("axis is already moving; halt or wait for completion")
+                yield
+            return
+        with self.daemon.exclusive_motion():
+            yield
 
     def _set_position(self, v: float) -> None:
-        with self._move_lock:
-            if self.is_moving():
-                raise RuntimeError("axis is already moving; halt or wait for completion")
+        with self._motion():
             if not self.controller.is_loop_closed(self.letter):
                 raise RuntimeError("servo loop is open; close it before moving")
+            reason = self.daemon.rules.check_move(self.letter, float(v), self.daemon.axis_states())
+            if reason:
+                raise RuntimeError(reason)
             self.controller.set_pos(v, self.letter)
+            if self.daemon.rules.serializes_motion:
+                self._commanded = float(v)
 
     def _set_referenced(self, value: bool) -> None:
         """Reference the axis; reject false, an index search cannot be undone."""
         if not value:
             raise RuntimeError("cannot clear referenced state; write true to reference")
-        with self._move_lock:
-            if self.is_moving():
-                raise RuntimeError("axis is already moving; halt or wait for completion")
-            if not self.controller.home(self.letter, blocking=True):
+        with self._motion():
+            reason = self.daemon.rules.check_home(self.letter, self.daemon.axis_states())
+            if reason:
+                raise RuntimeError(reason)
+            direction = self.daemon.rules.homing_direction.get(self.letter)
+            found = (self.controller.home(self.letter, blocking=True) if direction is None
+                     else self.controller.home(self.letter, blocking=True, direction=direction))
+            if not found:
                 raise RuntimeError("index not found")
+
+
+def _check_serialized_config(rules: MotionRules, stages: List[_Stage],
+                             positions: Optional[Mapping[str, Any]]) -> None:
+    """Refuse a config the one-axis-at-a-time rules cannot enforce."""
+    if not rules.serializes_motion:
+        return
+    untolerant = [stage.label for stage in stages if stage.spec.get("position_tolerance") is None]
+    if untolerant:
+        raise ValueError(f"stages {untolerant} need position_tolerance under keepout or "
+                         "homing rules")
+    for name, targets in (positions or {}).items():
+        if isinstance(targets, Mapping) and len(targets) > 1:
+            raise ValueError(f"named position {name!r} moves several axes, which this "
+                             "controller's keepout or homing rules do not allow")
 
 
 class XeryonDaemon(HispecDriverDaemon):  # pylint: disable=W0223
@@ -238,6 +298,8 @@ class XeryonDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         self.com_port = None
         self.controller: Optional[XeryonController] = None
         self.stages: List[_Stage] = []
+        self.rules = MotionRules()
+        self._motion_lock = threading.Lock()
 
     def on_start(self):
         """Called when the daemon starts - register keywords and connect."""
@@ -246,6 +308,8 @@ class XeryonDaemon(HispecDriverDaemon):  # pylint: disable=W0223
         self.tcp_port = self.get_config("hardware.tcp_port")
         self.com_port = self.get_config("hardware.com_port")
         self.stages = self._build_stages()
+        self.rules = MotionRules.from_config(self._config, [stage.spec for stage in self.stages])
+        _check_serialized_config(self.rules, self.stages, self._config.get("named_positions"))
         settings_file = _resolve_settings_file(self.get_config("hardware.settings_file"))
         self.logger.info("Using Xeryon settings file %s", settings_file)
         self.controller = XeryonController(settings_file=settings_file, log=True)
@@ -311,6 +375,24 @@ class XeryonDaemon(HispecDriverDaemon):  # pylint: disable=W0223
             raise ValueError("config must list the controller's axes under 'stages'")
         is_only = len(stages_cfg) == 1
         return [_Stage(self, spec, is_only) for spec in stages_cfg]
+
+    def axis_states(self) -> Dict[str, AxisState]:
+        """Return every axis's referenced state and position, for the motion rules."""
+        return {stage.letter: AxisState(stage.is_referenced(), stage.get_position())
+                for stage in self.stages}
+
+    @contextlib.contextmanager
+    def exclusive_motion(self) -> Iterator[None]:
+        """Refuse unless no other command is starting motion and no axis is moving."""
+        if not self._motion_lock.acquire(blocking=False):  # pylint: disable=R1732
+            raise RuntimeError("another axis command is in progress")
+        try:
+            moving = [stage.label for stage in self.stages if stage.is_busy()]
+            if moving:
+                raise RuntimeError(f"axes {moving} are moving; one axis moves at a time")
+            yield
+        finally:
+            self._motion_lock.release()
 
     def _exposed_stages(self) -> List[_Stage]:
         """Return the stages that publish keywords.
@@ -387,9 +469,10 @@ class XeryonDaemon(HispecDriverDaemon):  # pylint: disable=W0223
             description="Any axis is moving.")
 
     def _set_all_referenced(self, value: bool) -> None:
-        """Setter for the consolidated isreferenced: reference every axis."""
-        for stage in self._exposed_stages():
-            stage._set_referenced(value)  # pylint: disable=W0212
+        """Setter for the consolidated isreferenced: reference every axis, in homing_order."""
+        by_letter = {stage.letter: stage for stage in self._exposed_stages()}
+        for letter in self.rules.homing_sequence(list(by_letter)):
+            by_letter[letter]._set_referenced(value)  # pylint: disable=W0212
 
     def _set_all_loops_closed(self, value: bool) -> None:
         """Setter for the consolidated isloopclosed: set every axis's loop."""

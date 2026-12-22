@@ -80,6 +80,12 @@ activating anything.
    the PI and LibFT4222 libraries from the FEI build notes are installed, writes
    the FT4222 udev rule and installs the E-727 C++ interface into `/usr/local`.
 
+   On `hispecserver` it writes `/etc/udev/rules.d/99-FEI_Xeryon_USB.rules`,
+   which names the three Xeryon controllers `/dev/ttyRedFAM`, `/dev/ttyBlueFAM`
+   and `/dev/ttyPIAA` by USB serial number, for the `hispec-ops` group. A new
+   controller needs its serial added to `XERYON_ALIASES` in
+   `systemd/install.sh`.
+
    Before `hispec deploy hsfei_atcam` on `feiserver`, put the ACF at
    `/etc/hispec/hispecatc.acf` and create `/opt/hispec/data` writable by
    `hispec`. The daemon holds the Archon, so nothing else can drive the camera
